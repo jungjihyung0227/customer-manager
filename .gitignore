@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.venv/
+venv/
+.env
+.DS_Store
+/customer.db
+/customer.db-journal
+/customer.db-shm
+/customer.db-wal

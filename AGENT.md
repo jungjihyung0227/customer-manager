@@ -29,6 +29,11 @@ curl --fail --silent --show-error --include http://127.0.0.1:8000/
 
 HTTP 상태 코드가 `200 OK`이고 응답 JSON이 `{"service":"Customer Manager","status":"ok"}`인지 확인한다.
 
+## Git 작업 규칙
+
+- `main`에서 직접 작업하거나 커밋하지 않는다. 변경은 별도 작업 브랜치에서 커밋하고 PR을 통해 `main`에 반영한다.
+- Python 바이트코드와 테스트 캐시, 로컬 환경 파일, `customer.db` 및 SQLite 보조 파일은 커밋하지 않는다. 각 개발 환경의 기존 DB 파일은 프로젝트 루트에 둔다.
+
 ## 재사용 및 금지 규칙
 
 - S1부터 S5까지 같은 프로젝트를 확장한다. 기존 `models.py`의 모델과 `database.py`의 연결 및 세션 설정, 기존 `customer.db`를 재사용한다.
