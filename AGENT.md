@@ -14,6 +14,13 @@ Homebrew Python에서 `externally-managed-environment` 오류가 발생하면 �
 서버는 시작 시 `database.py`의 `init_db()`를 호출해 누락된 테이블을 생성한다.
 
 ## 테스트
+
+프로젝트 루트에서 홈 API의 상태 코드와 응답 본문을 자동으로 검증한다.
+
+```sh
+python3 -m pytest -q
+```
+
 서버를 실행한 상태에서 별도 터미널에서 다음 명령을 실행한다.
 
 ```sh
