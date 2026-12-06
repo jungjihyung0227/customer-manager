@@ -29,8 +29,13 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, future=True)
 
 
 def init_db():
-    """없는 테이블과 인덱스를 생성한다. 기존 데이터는 유지한다."""
-    Base.metadata.create_all(bind=engine)
+    """기존 데이터를 유지하며 누락된 테이블과 인증 칼럼을 추가한다."""
+    with engine.begin() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        Base.metadata.create_all(bind=connection)
+        columns = inspect(connection).get_columns("employees")
+        if not any(column["name"] == "password_hash" for column in columns):
+            connection.exec_driver_sql("ALTER TABLE employees ADD COLUMN password_hash TEXT")
 
 
 if __name__ == "__main__":

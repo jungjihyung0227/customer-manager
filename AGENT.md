@@ -6,16 +6,21 @@
 
 ```sh
 python3 -m pip install --user -r requirements.txt
+export CUSTOMER_MANAGER_JWT_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 python3 -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
 Homebrew Python에서 `externally-managed-environment` 오류가 발생하면 설치 명령에 `--break-system-packages` 옵션을 추가한다. `--user` 옵션은 유지한다.
 
-서버는 시작 시 `database.py`의 `init_db()`를 호출해 누락된 테이블을 생성한다.
+서버는 시작 시 `database.py`의 `init_db()`를 호출해 누락된 테이블을 생성하고, 필요한 경우 `employees.password_hash`를 nullable 칼럼으로 추가한다.
+
+브라우저에서 `/auth/signup`으로 가입하고 `/auth/login`에서 로그인한다. JWT 서명 키는 UTF-8 기준 32바이트 이상을 사용하고, 재시작 후에도 쿠키를 유지하거나 여러 인스턴스를 운영할 때는 같은 키를 환경 변수로 제공한다. 위 생성 명령은 로컬 실행 예시다. 루프백 외 환경의 브라우저 인증에는 HTTPS가 필요하다.
+
+JWT는 60분 동안 유효하다. 유효 기간이 5분 이하로 남았을 때 인증된 요청이 성공하면 새 JWT를 발급한다. 보호 화면에 만료 토큰을 보낸 브라우저는 만료 안내가 있는 로그인 화면으로 이동한다. `Accept: application/json` 요청의 인증 실패는 401 JSON으로 응답한다.
 
 ## 테스트
 
-프로젝트 루트에서 홈 API의 상태 코드와 응답 본문을 자동으로 검증한다.
+프로젝트 루트에서 홈 API와 가입·로그인·보호 페이지·로그아웃을 자동으로 검증한다. 인증 테스트는 임시 DB 복사본을 사용한다.
 
 ```sh
 python3 -m pytest -q

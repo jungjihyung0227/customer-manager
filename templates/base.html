@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Customer Manager{% endblock %}</title>
+  <style>
+    body { font: 1rem system-ui, sans-serif; margin: 0; color: #172033; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; padding: 1rem; border-bottom: 1px solid #dce1ea; }
+    .account { margin-inline-start: auto; display: flex; align-items: center; gap: .75rem; }
+    main { max-width: 42rem; margin: 2rem auto; padding: 0 1rem; }
+    .fields { display: grid; gap: .8rem; max-width: 23rem; }
+    label { display: grid; gap: .25rem; }
+    input, button { font: inherit; padding: .45rem .65rem; }
+    [role="alert"] { color: #9b1a29; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/">Customer Manager</a>
+    {% if employee %}
+      <nav aria-label="주 메뉴">
+        <a href="{{ url_for('customers_page') }}">고객</a>
+        <a href="{{ url_for('dashboard_page') }}">대시보드</a>
+      </nav>
+    {% endif %}
+    <div class="account">
+      {% if employee %}
+        <span>{{ employee.employee_name }}님 안녕하세요</span>
+        <form method="post" action="{{ url_for('logout') }}">
+          <button type="submit">로그아웃</button>
+        </form>
+      {% else %}
+        <a href="{{ url_for('login_page') }}">로그인</a>
+        <a href="{{ url_for('signup_page') }}">회원가입</a>
+      {% endif %}
+    </div>
+  </header>
+  <main>
+    {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

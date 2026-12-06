@@ -54,6 +54,7 @@ class Employee(Base):
     department = Column(Text, nullable=False, comment="소속 부서")
     hired_at = Column(Text, nullable=False, comment="입사 시각")
     is_active = Column(Integer, nullable=False, server_default="1", comment="재직 여부: 0 또는 1")
+    password_hash = Column(Text, nullable=True)
 
     orders = relationship("Order", back_populates="employee", passive_deletes="all")
 
