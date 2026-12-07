@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
+from local_auth_key import KEY_PATH, load_or_create_key
 from models import Employee
 
 router = APIRouter(prefix="/auth", tags=["인증"])
@@ -22,6 +23,7 @@ COOKIE_NAME = "customer_manager_token"
 TOKEN_LIFETIME = timedelta(minutes=60)
 RENEWAL_WINDOW = timedelta(minutes=5)
 TOKEN_ISSUER = "customer-manager"
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 EXPIRED_MESSAGE = "세션이 만료되었습니다"
 LOGIN_REQUIRED = "로그인이 필요합니다."
 LOGIN_ERROR = "이메일 또는 비밀번호가 올바르지 않습니다."
@@ -34,8 +36,20 @@ def get_session():
         yield session
 
 
-def jwt_secret():
-    secret = os.environ.get("CUSTOMER_MANAGER_JWT_SECRET", "")
+def jwt_secret(request: Request):
+    secret = os.environ.get("CUSTOMER_MANAGER_JWT_SECRET")
+    if secret is None:
+        server = request.scope.get("server")
+        if (
+            not server or server[0] not in LOOPBACK_HOSTS
+            or not request.client or request.client.host not in LOOPBACK_HOSTS
+            or request.url.hostname not in LOOPBACK_HOSTS
+        ):
+            return None
+        try:
+            secret = load_or_create_key(KEY_PATH)
+        except (OSError, UnicodeError):
+            return None
     return secret if len(secret.encode("utf-8")) >= 32 else None
 
 
@@ -49,8 +63,10 @@ def issue_token(employee_id: int, secret: str, now: datetime) -> str:
 
 def current_employee(request: Request, session: Session = Depends(get_session)) -> Employee | None:
     token = request.cookies.get(COOKIE_NAME)
-    secret = jwt_secret()
-    if not token or not secret:
+    if not token:
+        return None
+    secret = jwt_secret(request)
+    if not secret:
         return None
     try:
         claims = jwt.decode(
@@ -187,7 +203,7 @@ def login(
     if not stored_hash or not password_matches:
         return render_page(request, "login.html", current, status_code=401, error=LOGIN_ERROR)
 
-    secret = jwt_secret()
+    secret = jwt_secret(request)
     if not secret:
         raise HTTPException(503, "인증 서버 설정을 확인해 주세요.")
     token = issue_token(employee.employee_id, secret, datetime.now(timezone.utc))
@@ -217,7 +233,7 @@ def clear_token_cookie(request: Request, response):
 
 
 def secure_cookie(request: Request) -> bool:
-    return request.url.scheme == "https" or request.url.hostname not in {"localhost", "127.0.0.1", "::1"}
+    return request.url.scheme == "https" or request.url.hostname not in LOOPBACK_HOSTS
 
 
 @router.post("/logout", dependencies=[Depends(check_form_origin)])

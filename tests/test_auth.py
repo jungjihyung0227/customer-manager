@@ -121,6 +121,30 @@ def test_cross_origin_login_is_rejected(sessions):
     asyncio.run(flow())
 
 
+def test_loopback_login_reuses_local_key_without_environment(sessions, tmp_path, monkeypatch):
+    key_path = tmp_path / ".jwt-secret"
+    monkeypatch.delenv("CUSTOMER_MANAGER_JWT_SECRET")
+    monkeypatch.setattr(auth, "KEY_PATH", key_path)
+
+    async def flow():
+        async with client() as browser:
+            assert (await browser.post("/auth/signup", data=SIGNUP)).status_code == 303
+            assert not key_path.exists()
+            assert (await browser.post("/auth/login", data=LOGIN)).status_code == 303
+            token = browser.cookies[auth.COOKIE_NAME]
+            assert key_path.stat().st_mode & 0o777 == 0o600
+
+        async with client() as browser:
+            browser.cookies.set(auth.COOKIE_NAME, token, domain="127.0.0.1")
+            assert (await browser.get("/customers")).status_code == 200
+
+        remote = ASGITransport(app=app, client=("192.0.2.1", 1234))
+        async with AsyncClient(transport=remote, base_url="http://127.0.0.1") as browser:
+            assert (await browser.post("/auth/login", data=LOGIN)).status_code == 503
+
+    asyncio.run(flow())
+
+
 def test_inactive_employee_cannot_use_existing_token(sessions):
     async def flow():
         async with client() as browser:

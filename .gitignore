@@ -5,6 +5,7 @@ __pycache__/
 .venv/
 venv/
 .env
+/.jwt-secret
 .DS_Store
 /customer.db
 /customer.db-journal
