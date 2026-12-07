@@ -5,40 +5,256 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Customer Manager{% endblock %}</title>
   <style>
-    body { font: 1rem system-ui, sans-serif; margin: 0; color: #172033; }
-    header { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; padding: 1rem; border-bottom: 1px solid #dce1ea; }
-    .account { margin-inline-start: auto; display: flex; align-items: center; gap: .75rem; }
-    main { max-width: 42rem; margin: 2rem auto; padding: 0 1rem; }
-    .fields { display: grid; gap: .8rem; max-width: 23rem; }
-    label { display: grid; gap: .25rem; }
-    input, button { font: inherit; padding: .45rem .65rem; }
-    [role="alert"] { color: #9b1a29; }
+    :root {
+      color-scheme: light;
+      --ink: #102f46;
+      --muted: #486479;
+      --blue: #08658d;
+      --blue-hover: #074e70;
+      --line: #cde3ef;
+      --surface: #fff;
+      --sky: #e7f6ff;
+      --focus: #0879ad;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      background: radial-gradient(ellipse at 12% 0%, #d9f2ff, transparent 62%), #f5fbff;
+      color: var(--ink);
+      font: 1rem/1.55 system-ui, sans-serif;
+    }
+
+    a { color: var(--blue); text-underline-offset: .2em; }
+    a:hover { color: var(--blue-hover); }
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
+
+    .site-header {
+      border-bottom: 1px solid var(--line);
+      background: #fafdff;
+    }
+
+    .header-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .65rem clamp(1rem, 3vw, 2.5rem);
+      max-width: 76rem;
+      min-height: 4.75rem;
+      margin-inline: auto;
+      padding: .75rem clamp(1rem, 4vw, 2.5rem);
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: .65rem;
+      color: var(--ink);
+      font-size: 1.05rem;
+      font-weight: 750;
+      letter-spacing: -.025em;
+      text-decoration: none;
+    }
+
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 2.1rem;
+      aspect-ratio: 1;
+      border-radius: .7rem;
+      background: var(--blue);
+    }
+
+    .brand-mark::before {
+      content: "";
+      width: .75rem;
+      height: .75rem;
+      border: 2px solid #fff;
+      border-radius: .2rem;
+      transform: rotate(45deg);
+    }
+
+    .nav, .account {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .35rem;
+    }
+
+    .account { margin-inline-start: auto; }
+    .account span {
+      margin-inline-end: .4rem;
+      color: var(--muted);
+      font-size: .92rem;
+      overflow-wrap: anywhere;
+    }
+
+    .nav a, .account a, .account button {
+      padding: .52rem .8rem;
+      border-radius: .65rem;
+      font-weight: 650;
+      font-size: .875rem;
+      text-decoration: none;
+    }
+
+    .nav a:hover, .account a:hover, .nav a[aria-current], .account a[aria-current] {
+      background: var(--sky);
+      color: var(--blue-hover);
+    }
+
+    .account button { border: 1px solid var(--line); }
+
+    .shell {
+      max-width: 76rem;
+      margin-inline: auto;
+      padding: clamp(1.5rem, 5vw, 4.25rem) clamp(1rem, 4vw, 2.5rem);
+    }
+
+    .panel {
+      padding: clamp(1.5rem, 5vw, 3rem);
+      border: 1px solid var(--line);
+      border-radius: 1.5rem;
+      background: var(--surface);
+      box-shadow: 0 16px 40px #17567b12;
+    }
+
+    .shell--auth { max-width: 59rem; }
+
+    .shell--auth .panel {
+      display: grid;
+      grid-template-columns: minmax(0, .8fr) minmax(0, 1fr);
+      overflow: hidden;
+      padding: 0;
+    }
+
+    .auth-art {
+      position: relative;
+      overflow: hidden;
+      min-width: 0;
+      background:
+        radial-gradient(circle at 22% 18%, #e3f8ff, transparent 47%),
+        linear-gradient(145deg, #c6edff 10%, #85c9ec 65%, #55a9d7 100%);
+    }
+
+    .auth-art::before, .auth-art::after {
+      position: absolute;
+      content: "";
+      border: 1px solid #fff9;
+      border-radius: 26%;
+      transform: rotate(-28deg);
+      aspect-ratio: 1;
+    }
+
+    .auth-art::before {
+      inset: 18% auto auto 10%;
+      width: 85%;
+      background: linear-gradient(150deg, #f3fdffb0, #afe0ff38);
+      box-shadow: 0 2.25rem 4rem #1b74ab29;
+    }
+
+    .auth-art::after {
+      inset: 37% auto auto 45%;
+      width: 75%;
+      background: linear-gradient(150deg, #d5f5ff99, #64b6e527);
+    }
+
+    .shell--auth .panel-body { padding: clamp(1.5rem, 5vw, 3.25rem); }
+
+    h1 {
+      margin: 0 0 1.5rem;
+      font-size: clamp(1.85rem, 4vw, 2.65rem);
+      line-height: 1.15;
+      letter-spacing: -.05em;
+    }
+
+    .fields { display: grid; gap: 1rem; }
+    label { display: grid; gap: .4rem; font-size: .92rem; font-weight: 650; }
+
+    input, button { font: inherit; }
+
+    input {
+      width: 100%;
+      min-height: 2.9rem;
+      padding: .6rem .8rem;
+      border: 1px solid #9fbfd3;
+      border-radius: .7rem;
+      background: #fbfdff;
+      color: var(--ink);
+    }
+
+    input:focus { border-color: var(--focus); }
+
+    button {
+      border: 1px solid transparent;
+      border-radius: .7rem;
+      cursor: pointer;
+    }
+
+    .fields button {
+      min-height: 2.9rem;
+      margin-top: .55rem;
+      padding: .55rem 1rem;
+      background: var(--blue);
+      color: white;
+      font-weight: 700;
+    }
+
+    .fields button:hover { background: var(--blue-hover); }
+    .account button { background: var(--sky); color: var(--blue-hover); }
+    .account button:hover { background: #d3edfc; }
+
+    [role="alert"] {
+      margin: 0 0 1.15rem;
+      padding: .7rem .9rem;
+      border: 1px solid #f4cbd3;
+      border-radius: .7rem;
+      background: #fff4f6;
+      color: #8f243c;
+    }
+
+    @media (max-width: 40rem) {
+      .shell--auth .panel { grid-template-columns: minmax(0, 1fr); }
+      .auth-art { height: 4rem; }
+      .auth-art::before { width: 8rem; left: 58%; }
+      .auth-art::after { width: 7rem; left: 78%; }
+    }
+
   </style>
 </head>
 <body>
-  <header>
-    <a href="/">Customer Manager</a>
-    {% if employee %}
-      <nav aria-label="주 메뉴">
-        <a href="{{ url_for('customers_page') }}">고객</a>
-        <a href="{{ url_for('dashboard_page') }}">대시보드</a>
-      </nav>
-    {% endif %}
-    <div class="account">
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>Customer Manager</a>
       {% if employee %}
-        <span>{{ employee.employee_name }}님 안녕하세요</span>
-        <form method="post" action="{{ url_for('logout') }}">
-          <button type="submit">로그아웃</button>
-        </form>
-      {% else %}
-        <a href="{{ url_for('login_page') }}">로그인</a>
-        <a href="{{ url_for('signup_page') }}">회원가입</a>
+        <nav class="nav" aria-label="주 메뉴">
+          <a href="{{ url_for('customers_page') }}"{% if request.url.path == url_for('customers_page').path %} aria-current="page"{% endif %}>고객</a>
+          <a href="{{ url_for('dashboard_page') }}"{% if request.url.path == url_for('dashboard_page').path %} aria-current="page"{% endif %}>대시보드</a>
+        </nav>
       {% endif %}
+      <div class="account">
+        {% if employee %}
+          <span>{{ employee.employee_name }}님 안녕하세요</span>
+          <form method="post" action="{{ url_for('logout') }}">
+            <button type="submit">로그아웃</button>
+          </form>
+        {% else %}
+          <a href="{{ url_for('login_page') }}"{% if request.url.path == url_for('login_page').path %} aria-current="page"{% endif %}>로그인</a>
+          <a href="{{ url_for('signup_page') }}"{% if request.url.path == url_for('signup_page').path %} aria-current="page"{% endif %}>회원가입</a>
+        {% endif %}
+      </div>
     </div>
   </header>
-  <main>
-    {% if error %}<p role="alert">{{ error }}</p>{% endif %}
-    {% block content %}{% endblock %}
+  {% set auth_page = request.url.path in [url_for('login_page').path, url_for('signup_page').path] %}
+  <main class="shell{% if auth_page %} shell--auth{% endif %}">
+    <div class="panel">
+      {% if auth_page %}<div class="auth-art" aria-hidden="true"></div>{% endif %}
+      <div class="panel-body">
+        {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+        {% block content %}{% endblock %}
+      </div>
+    </div>
   </main>
 </body>
 </html>
