@@ -30,6 +30,14 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, future=True)
 
 def init_db():
     """기존 데이터를 유지하며 누락된 테이블과 인증 칼럼을 추가한다."""
+    with engine.connect() as connection:
+        schema = inspect(connection)
+        expected_tables = {table.name for table in Base.metadata.tables.values()}
+        if expected_tables.issubset(schema.get_table_names()) and any(
+            column["name"] == "password_hash" for column in schema.get_columns("employees")
+        ):
+            return
+
     with engine.begin() as connection:
         connection.exec_driver_sql("BEGIN IMMEDIATE")
         Base.metadata.create_all(bind=connection)

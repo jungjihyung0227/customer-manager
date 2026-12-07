@@ -275,3 +275,18 @@ def test_employee_column_migration_preserves_legacy_rows(tmp_path, monkeypatch):
             assert tuple(row) == (1, "기존 직원", None)
     finally:
         engine.dispose()
+
+
+def test_initialized_database_can_start_while_another_connection_holds_write_lock(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "locked.db"
+    engine = create_engine(URL.create("sqlite", database=str(path)), connect_args={"timeout": 0})
+    monkeypatch.setattr(database, "engine", engine)
+    try:
+        database.init_db()
+        with closing(sqlite3.connect(path)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            database.init_db()
+    finally:
+        engine.dispose()
