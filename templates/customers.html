@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}고객 관리 · Customer Manager{% endblock %}
+{% block content %}
+<h1>고객 관리</h1>
+<p class="customer-count">총 {{ "{:,}".format(total) }}명</p>
+{% if customers %}
+  <div class="customer-table" role="region" aria-label="고객 목록" tabindex="0">
+    <table aria-label="고객 목록">
+      <thead>
+        <tr>
+          <th scope="col">이름</th>
+          <th scope="col">이메일</th>
+          <th scope="col">전화번호</th>
+          <th scope="col">주소</th>
+          <th scope="col">등급</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for customer in customers %}
+          <tr>
+            <th scope="row">{{ customer.customer_name }}</th>
+            <td>{{ customer.email or "—" }}</td>
+            <td>{{ customer.phone or "—" }}</td>
+            <td>{{ customer.address or "—" }}</td>
+            <td><span class="customer-grade">{{ customer.grade }}</span></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if total_pages > 1 %}
+    <nav class="pagination" aria-label="고객 목록 페이지">
+      {% if page > 1 %}
+        <a href="{{ request.url.include_query_params(page=1) }}">처음</a>
+        <a href="{{ request.url.include_query_params(page=page - 1) }}" rel="prev">이전</a>
+      {% endif %}
+      <span aria-current="page">{{ page }} / {{ total_pages }} 페이지</span>
+      {% if page < total_pages %}
+        <a href="{{ request.url.include_query_params(page=page + 1) }}" rel="next">다음</a>
+        <a href="{{ request.url.include_query_params(page=total_pages) }}">마지막</a>
+      {% endif %}
+    </nav>
+  {% endif %}
+{% else %}
+  <p>표시할 고객이 없습니다.</p>
+{% endif %}
+{% endblock %}

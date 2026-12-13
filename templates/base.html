@@ -225,6 +225,52 @@
       text-decoration: none;
     }
     .customer-action:hover { background: #d3edfc; }
+    .customer-count { margin: 0 0 1rem; color: var(--muted); }
+
+    .customer-table {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: .9rem;
+    }
+
+    .customer-table table {
+      width: 100%;
+      min-width: 42rem;
+      border-collapse: collapse;
+      text-align: start;
+    }
+
+    .customer-table th, .customer-table td {
+      padding: .75rem 1rem;
+      border-bottom: 1px solid var(--line);
+      text-align: start;
+    }
+
+    .customer-table thead { background: var(--sky); }
+    .customer-table tbody tr:nth-child(even) { background: #f7fbfe; }
+    .customer-table tbody tr:last-child > * { border-bottom: 0; }
+
+    .customer-grade {
+      padding: .2rem .55rem;
+      border-radius: .65rem;
+      background: var(--sky);
+      color: var(--blue-hover);
+      white-space: nowrap;
+    }
+
+    .pagination {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .5rem;
+      margin-top: 1.25rem;
+    }
+
+    .pagination a, .pagination span { padding: .4rem .65rem; }
+    .pagination a { border: 1px solid var(--line); border-radius: .6rem; text-decoration: none; }
+    .pagination a:hover { background: var(--sky); }
+
     @media (max-width: 40rem) {
       .shell--auth .panel { grid-template-columns: minmax(0, 1fr); }
       .auth-art { height: 4rem; }

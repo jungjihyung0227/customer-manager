@@ -1,0 +1,124 @@
+import asyncio
+import re
+from datetime import datetime, timedelta, timezone
+from html import unescape
+from time import perf_counter
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import create_engine, event, insert, select
+from sqlalchemy.engine import URL
+from sqlalchemy.orm import sessionmaker
+
+import database
+from main import app
+from models import Customer, Employee, HiddenCustomer, Order, Product
+from routers import auth
+
+SECRET = "test-key-used-only-for-customer-list-tests"
+CREATED_AT = "2026-01-01 09:00:00"
+
+
+@pytest.fixture
+def customer_db(tmp_path, monkeypatch):
+    engine = create_engine(URL.create("sqlite", database=str(tmp_path / "customers.db")))
+    event.listen(engine, "connect", database.configure_sqlite_connection)
+    sessions = sessionmaker(bind=engine)
+    monkeypatch.setattr(database, "engine", engine)
+    monkeypatch.setattr(database, "SessionLocal", sessions)
+    monkeypatch.setattr(auth, "SessionLocal", sessions)
+    monkeypatch.setenv("CUSTOMER_MANAGER_JWT_SECRET", SECRET)
+    try:
+        database.init_db()
+        with sessions.begin() as session:
+            session.add(Employee(
+                employee_id=1, employee_name="테스트 직원", email="list@example.test",
+                department="개발", hired_at=CREATED_AT, password_hash=auth.DUMMY_HASH.decode("ascii"),
+                customer_access_approved=True,
+            ))
+            session.execute(insert(Customer), [
+                {"customer_id": number, "customer_name": f"고객 {number:05d}", "created_at": CREATED_AT}
+                for number in range(1, 10_001)
+            ])
+        yield engine
+    finally:
+        engine.dispose()
+
+
+def authenticated_client():
+    token = auth.issue_token(1, SECRET, datetime.now(timezone.utc))
+    return AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://127.0.0.1",
+        cookies={auth.COOKIE_NAME: token},
+    )
+
+
+def test_customer_authentication_precedes_parameter_validation(customer_db):
+    expired_at = datetime.now(timezone.utc) - timedelta(seconds=10)
+    token = auth.issue_token(1, SECRET, expired_at - auth.TOKEN_LIFETIME)
+
+    async def flow():
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1") as client:
+            for path in ("/customers?page=0",):
+                denied = await client.get(path, headers={"Accept": "application/json"})
+                assert denied.status_code == 401
+                assert denied.json() == {"detail": auth.LOGIN_REQUIRED}
+                expired = await client.get(path, headers={
+                    "Accept": "text/html", "Cookie": f"{auth.COOKIE_NAME}={token}",
+                })
+                assert expired.status_code == 303
+                assert expired.headers["location"].endswith("/auth/login?expired=1")
+
+        async with authenticated_client() as client:
+            assert (await client.get("/customers?page=0")).status_code == 422
+
+    asyncio.run(flow())
+
+
+def test_customer_list_database_pagination_under_one_second(customer_db):
+    limits = []
+
+    @event.listens_for(customer_db, "before_cursor_execute")
+    def capture_customer_page(connection, cursor, statement, parameters, context, executemany):
+        if "LIMIT" in statement and "OFFSET" in statement:
+            limits.append(parameters)
+
+    async def check_pages():
+        async with authenticated_client() as client:
+            for page, first, last in ((1, 1, 20), (500, 9981, 10_000)):
+                started = perf_counter()
+                response = await client.get("/customers", params={"page": page})
+                elapsed = perf_counter() - started
+                assert elapsed < 1.0
+                assert response.status_code == 200
+                assert "총 10,000명" in response.text
+                assert f"{page} / 500 페이지" in response.text
+                assert response.text.count('<th scope="row">') == 20
+                first_position = response.text.index(f"고객 {first:05d}")
+                last_position = response.text.index(f"고객 {last:05d}")
+                assert first_position < last_position
+                print(f"[통과] 10,000명 · {page}/500페이지 · 20명 · {elapsed:.3f}초")
+
+    asyncio.run(check_pages())
+    assert limits == [(20, 0), (20, 9980)]
+
+
+def test_hidden_customers_excluded_from_rows_and_total(customer_db):
+    with customer_db.begin() as connection:
+        connection.execute(insert(HiddenCustomer), [{"customer_id": 1}, {"customer_id": 10_000}])
+
+    async def check_pages():
+        async with authenticated_client() as client:
+            first = await client.get("/customers")
+            assert first.status_code == 200
+            assert "총 9,998명" in first.text
+            assert "고객 00001" not in first.text
+            assert "고객 00002" in first.text
+            assert "고객 00021" in first.text
+            last = await client.get("/customers", params={"page": 501})
+            assert last.status_code == 200
+            assert "500 / 500 페이지" in last.text
+            assert last.text.count('<th scope="row">') == 18
+            assert "고객 10000" not in last.text
+
+    asyncio.run(check_pages())

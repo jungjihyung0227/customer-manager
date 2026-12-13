@@ -23,6 +23,12 @@ class Customer(Base):
     orders = relationship("Order", back_populates="customer", passive_deletes="all")
 
 
+class HiddenCustomer(Base):
+    __tablename__ = "hidden_customers"
+
+    customer_id = Column(Integer, ForeignKey("customers.customer_id"), primary_key=True)
+
+
 class Product(Base):
     __tablename__ = "product"
     __table_args__ = (

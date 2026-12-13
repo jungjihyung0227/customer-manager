@@ -1,12 +1,17 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response
 
-from models import Employee
-from routers.auth import current_employee, protected_page, render_page
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from customer_queries import visible_customers
+from models import Customer, Employee
+from routers.auth import current_employee, get_session, protected_page, render_page
 
 router = APIRouter(prefix="/customers", tags=["고객"])
+PAGE_SIZE = 20
 APPROVAL_REQUIRED = "고객 관리 기능은 관리자 승인 후 이용할 수 있습니다."
 
 
@@ -38,5 +43,21 @@ ApprovedEmployee = Annotated[Employee, Depends(require_customer_access)]
 
 
 @router.get("", response_class=HTMLResponse)
-def customers_page(request: Request, employee: ApprovedEmployee):
-    return protected_page(request, employee, heading="고객 관리")
+def customers_page(
+    request: Request,
+    employee: ApprovedEmployee,
+    session: Session = Depends(get_session),
+    page: Annotated[int, Query(ge=1)] = 1,
+):
+    customers = visible_customers()
+    total = session.scalar(customers.with_only_columns(func.count(), maintain_column_froms=True))
+    total_pages = (total + PAGE_SIZE - 1) // PAGE_SIZE
+    page = min(page, max(1, total_pages))
+    rows = session.scalars(
+        customers.order_by(Customer.customer_id).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)
+    ).all()
+
+    return render_page(
+        request, "customers.html", employee, customers=rows, total=total,
+        page=page, total_pages=total_pages,
+    )
