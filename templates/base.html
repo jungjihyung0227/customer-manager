@@ -214,6 +214,17 @@
       color: #8f243c;
     }
 
+    .customer-action {
+      display: inline-block;
+      padding: .5rem .85rem;
+      border: 1px solid var(--line);
+      border-radius: .65rem;
+      background: var(--sky);
+      color: var(--blue-hover);
+      font: inherit;
+      text-decoration: none;
+    }
+    .customer-action:hover { background: #d3edfc; }
     @media (max-width: 40rem) {
       .shell--auth .panel { grid-template-columns: minmax(0, 1fr); }
       .auth-art { height: 4rem; }
@@ -224,15 +235,16 @@
   </style>
 </head>
 <body>
+  {% set home_url = url_for('root') %}
+  {% set customers_url = url_for('customers_page') %}
+  {% set current_path = request.url.path %}
   <header class="site-header">
     <div class="header-inner">
-      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>Customer Manager</a>
-      {% if employee %}
-        <nav class="nav" aria-label="주 메뉴">
-          <a href="{{ url_for('customers_page') }}"{% if request.url.path == url_for('customers_page').path %} aria-current="page"{% endif %}>고객</a>
-          <a href="{{ url_for('dashboard_page') }}"{% if request.url.path == url_for('dashboard_page').path %} aria-current="page"{% endif %}>대시보드</a>
-        </nav>
-      {% endif %}
+      <a class="brand" href="{{ home_url }}"><span class="brand-mark" aria-hidden="true"></span>Customer Manager</a>
+      <nav class="nav" aria-label="주 메뉴">
+        <a href="{{ home_url }}"{% if current_path == home_url.path %} aria-current="page"{% endif %}>홈</a>
+        <a href="{{ customers_url }}"{% if current_path == customers_url.path %} aria-current="page"{% elif current_path.startswith(customers_url.path ~ '/') %} aria-current="location"{% endif %}>고객 목록</a>
+      </nav>
       <div class="account">
         {% if employee %}
           <span>{{ employee.employee_name }}님 안녕하세요</span>

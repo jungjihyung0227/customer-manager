@@ -24,7 +24,7 @@ JWT는 60분 동안 유효하다. 유효 기간이 5분 이하로 남았을 때 
 
 ## 테스트
 
-프로젝트 루트에서 홈 API와 가입·로그인·보호 페이지·로그아웃을 자동으로 검증한다. 인증 테스트는 임시 DB 복사본을 사용한다.
+프로젝트 루트에서 홈 화면, 상태 확인 API, 가입·로그인·보호 페이지·로그아웃을 자동으로 검증한다. 인증 테스트는 임시 DB 복사본을 사용한다.
 
 ```sh
 python3 -m pytest -q
@@ -33,7 +33,7 @@ python3 -m pytest -q
 서버를 실행한 상태에서 별도 터미널에서 다음 명령을 실행한다.
 
 ```sh
-curl --fail --silent --show-error --include http://127.0.0.1:8000/
+curl --fail --silent --show-error --include http://127.0.0.1:8000/health
 ```
 
 HTTP 상태 코드가 `200 OK`이고 응답 JSON이 `{"service":"Customer Manager","status":"ok"}`인지 확인한다.

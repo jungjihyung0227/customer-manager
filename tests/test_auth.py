@@ -72,6 +72,11 @@ def test_signup_login_protected_pages_and_logout(sessions):
                 assert "김테스트님 안녕하세요" in page.text
                 assert "로그아웃" in page.text
 
+            home = await browser.get("/")
+            assert "<h1>김테스트님 안녕하세요</h1>" in home.text
+            assert "고객 목록 바로가기" in home.text
+            assert 'href="http://127.0.0.1/" aria-current="page">홈</a>' in home.text
+
             async with client() as other_browser:
                 page = await other_browser.get("/customers", headers={"Cookie": f"{auth.COOKIE_NAME}={token}"})
                 assert page.status_code == 200
@@ -238,7 +243,7 @@ def test_sliding_expiration(sessions, minutes_left, renewed):
     asyncio.run(flow())
 
 
-def test_https_json_renewal_sets_secure_noncacheable_cookie(sessions):
+def test_https_home_renewal_sets_secure_noncacheable_cookie(sessions):
     async def flow():
         async with AsyncClient(transport=ASGITransport(app=app), base_url="https://customer.example.test") as browser:
             assert (await browser.post("/auth/signup", data=SIGNUP)).status_code == 303
@@ -251,8 +256,13 @@ def test_https_json_renewal_sets_secure_noncacheable_cookie(sessions):
             token = auth.issue_token(int(claims["sub"]), SECRET, issued_at)
             browser.cookies.set(auth.COOKIE_NAME, token, domain="customer.example.test")
 
-            response = await browser.get("/", headers={"Accept": "application/json"})
+            health = await browser.get("/health")
+            assert health.json() == {"service": "Customer Manager", "status": "ok"}
+            assert "set-cookie" not in health.headers
+
+            response = await browser.get("/")
             assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/html")
             assert response.headers["cache-control"] == "no-store"
             assert "secure" in response.headers["set-cookie"].lower()
 

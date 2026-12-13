@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse
 
 from database import init_db
 from models import Employee
@@ -32,10 +32,11 @@ async def renew_auth_cookie(request: Request, call_next):
     return response
 
 
-@app.get("/")
+@app.get("/", response_class=HTMLResponse)
 def root(request: Request, employee: Employee | None = Depends(auth.current_employee)):
-    if "text/html" in request.headers.get("accept", ""):
-        response = auth.render_page(request, "page.html", employee, heading="Customer Manager")
-        response.headers["Vary"] = "Accept"
-        return response
-    return JSONResponse({"service": "Customer Manager", "status": "ok"}, headers={"Vary": "Accept"})
+    return auth.render_page(request, "home.html", employee)
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {"service": "Customer Manager", "status": "ok"}
