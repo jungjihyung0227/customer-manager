@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% set heading = "고객 수정" if customer_id else "고객 등록" %}
+{% block title %}{{ heading }} · Customer Manager{% endblock %}
+{% block content %}
+<h1>{{ heading }}</h1>
+<form class="fields customer-form" method="post" action="{{ url_for('update_customer', customer_id=customer_id) if customer_id else url_for('create_customer') }}">
+  <label>이름 <input name="customer_name" value="{{ fields.customer_name }}" required></label>
+  <label>이메일 <input name="email" type="email" value="{{ fields.email or '' }}"></label>
+  <label>전화번호 <input name="phone" type="tel" value="{{ fields.phone or '' }}"></label>
+  <label>주소 <input name="address" value="{{ fields.address or '' }}"></label>
+  <label>등급
+    <select name="grade">
+      {% for grade in grades %}
+        <option{% if fields.grade == grade %} selected{% endif %}>{{ grade }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="submit">저장</button>
+  <a href="{{ url_for('customer_detail', customer_id=customer_id) if customer_id else url_for('customers_page') }}">취소</a>
+</form>
+{% endblock %}

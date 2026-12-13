@@ -214,6 +214,23 @@
       color: #8f243c;
     }
 
+    .customer-count { margin: 0 0 1rem; color: var(--muted); }
+
+    .customer-search { display: grid; gap: .4rem; margin-bottom: 1.25rem; }
+    .customer-search-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
+    .customer-search-term { flex: 1 1 16rem; max-width: 23rem; }
+    .customer-search-controls .customer-action { min-height: 2.9rem; }
+    .customer-search-controls > a { align-self: end; padding-block: .65rem; }
+
+    .customer-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .65rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .customer-actions h1 { margin: 0 auto 0 0; overflow-wrap: anywhere; }
     .customer-action {
       display: inline-block;
       padding: .5rem .85rem;
@@ -225,13 +242,10 @@
       text-decoration: none;
     }
     .customer-action:hover { background: #d3edfc; }
-    .customer-search { display: grid; gap: .4rem; margin-bottom: 1.25rem; }
-    .customer-search-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
-    .customer-search-term { flex: 1 1 16rem; max-width: 23rem; }
-    .customer-search-controls .customer-action { min-height: 2.9rem; }
-    .customer-search-controls > a { align-self: end; padding-block: .65rem; }
-
-    .customer-search select {
+    .customer-action--hide { background: #fff4f6; color: #8f243c; }
+    .customer-action--hide:hover { background: #ffe3e9; }
+    .customer-form { max-width: 32rem; }
+    .customer-form select, .customer-search select {
       min-height: 2.9rem;
       padding: .6rem .8rem;
       border: 1px solid #9fbfd3;
@@ -241,7 +255,14 @@
       font: inherit;
     }
 
-    .customer-count { margin: 0 0 1rem; color: var(--muted); }
+    .customer-info {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      gap: .5rem 1rem;
+      margin: 0 0 2rem;
+    }
+    .customer-info dt { font-weight: 650; }
+    .customer-info dd { margin: 0; overflow-wrap: anywhere; }
 
     .customer-table {
       overflow-x: auto;

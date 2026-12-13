@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}{{ customer.customer_name }} · Customer Manager{% endblock %}
+{% block content %}
+<div class="customer-actions">
+  <h1>{{ customer.customer_name }}</h1>
+  <a class="customer-action" href="{{ url_for('edit_customer', customer_id=customer.customer_id) }}">수정</a>
+  <form method="post" action="{{ url_for('hide_customer', customer_id=customer.customer_id) }}"
+        onsubmit="return confirm('이 고객을 목록에서 숨길까요?');">
+    <button class="customer-action customer-action--hide" type="submit">숨김</button>
+  </form>
+</div>
+<dl class="customer-info">
+  <dt>이메일</dt><dd>{{ customer.email or "—" }}</dd>
+  <dt>전화번호</dt><dd>{{ customer.phone or "—" }}</dd>
+  <dt>주소</dt><dd>{{ customer.address or "—" }}</dd>
+  <dt>등급</dt><dd>{{ customer.grade }}</dd>
+</dl>
+<h2>주문 이력</h2>
+{% if orders %}
+  <div class="customer-table" role="region" aria-label="주문 이력" tabindex="0">
+    <table aria-label="주문 이력">
+      <thead>
+        <tr>
+          <th scope="col">주문 번호</th>
+          <th scope="col">주문일</th>
+          <th scope="col">상품</th>
+          <th scope="col">수량</th>
+          <th scope="col">주문 금액</th>
+          <th scope="col">상태</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% set statuses = {"pending": "대기", "paid": "결제 완료", "shipped": "배송 중", "completed": "완료", "cancelled": "취소"} %}
+        {% for order, product_name in orders %}
+          <tr>
+            <th scope="row">{{ order.order_id }}</th>
+            <td>{{ order.ordered_at }}</td>
+            <td>{{ product_name }}</td>
+            <td>{{ order.quantity }}</td>
+            <td>{{ "{:,}".format(order.total_amount) }}원</td>
+            <td>{{ statuses[order.status] }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  <p>주문 이력이 없습니다.</p>
+{% endif %}
+<p><a href="{{ url_for('customers_page') }}">고객 목록으로</a></p>
+{% endblock %}

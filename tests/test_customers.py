@@ -59,7 +59,7 @@ def test_customer_authentication_precedes_parameter_validation(customer_db):
 
     async def flow():
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1") as client:
-            for path in ("/customers?page=0",):
+            for path in ("/customers?page=0", "/customers/invalid"):
                 denied = await client.get(path, headers={"Accept": "application/json"})
                 assert denied.status_code == 401
                 assert denied.json() == {"detail": auth.LOGIN_REQUIRED}
@@ -206,7 +206,8 @@ def test_customer_filters_and_name_search_persist_across_pages(customer_db):
             assert "총 42명" in first.text
             assert "1 / 3 페이지" in first.text
             assert first.text.count('<th scope="row">') == 20
-            assert '>민수 이' in first.text
+            assert '/customers/2">민수 이' in first.text
+            assert '/customers/1">' not in first.text
 
             next_link = re.search(r'<a href="([^"]+)" rel="next">다음</a>', first.text)
             assert next_link is not None
@@ -215,14 +216,14 @@ def test_customer_filters_and_name_search_persist_across_pages(customer_db):
             for result in (second, await client.get(second.request.url)):
                 assert result.status_code == 200
                 assert "2 / 3 페이지" in result.text
-                assert '>이 민수' in result.text
+                assert '/customers/22">이 민수' in result.text
                 assert 'value="민수 이"' in result.text
                 assert "<option selected>VIP</option>" in result.text
                 assert "<option selected>서울특별시</option>" in result.text
 
             compact = await client.get("/customers", params=conditions | {"q": "이민수"})
             assert "총 42명" in compact.text
-            assert '>민수 이' in compact.text
+            assert '/customers/2">민수 이' in compact.text
             empty = await client.get("/customers", params=conditions | {"region": "제주특별자치도"})
             assert empty.status_code == 200
             assert "검색 결과가 없습니다." in empty.text
@@ -256,5 +257,147 @@ def test_region_options_follow_the_request_length_limit(customer_db):
             assert "고객 00001" in filtered.text
             invalid = await client.get("/customers", params={"region": too_long})
             assert invalid.status_code == 422
+
+    asyncio.run(flow())
+
+
+def test_customer_access_requires_administrator_approval(customer_db):
+    account = {"email": "pending@example.test", "password": "temporary-password"}
+    fields = {"customer_name": "변경되면 안 되는 이름", "email": "new@example.test"}
+
+    async def flow():
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1") as client:
+            signup = await client.post("/auth/signup", data=account | {
+                "name": "미승인 직원", "department": "개발", "customer_access_approved": "true",
+            })
+            assert signup.status_code == 303
+            login = await client.post("/auth/login", data=account, follow_redirects=True)
+            assert login.url.path == "/"
+            assert "관리자 승인 후 이용할 수 있습니다." in login.text
+
+            for path in ("/customers", "/customers/1", "/customers/new", "/customers/1/edit"):
+                denied = await client.get(path, headers={"Accept": "application/json"})
+                assert denied.status_code == 403
+            for path in ("/customers/new", "/customers/1/edit", "/customers/1/hide"):
+                denied = await client.post(path, data=fields)
+                assert denied.status_code == 403
+
+            with customer_db.connect() as connection:
+                status = connection.scalar(
+                    select(Employee.customer_access_approved).where(Employee.email == account["email"])
+                )
+                assert status is None
+                assert connection.scalar(select(Customer.customer_name).where(Customer.customer_id == 1)) == "고객 00001"
+                assert connection.scalar(select(Customer.customer_id).where(Customer.email == fields["email"])) is None
+                assert connection.scalar(select(HiddenCustomer.customer_id)) is None
+
+            assert database.approve_customer_access(account["email"])
+            assert (await client.get("/customers")).status_code == 200
+
+    asyncio.run(flow())
+
+
+def test_customer_email_uniqueness_uses_unicode_casefold(customer_db):
+    existing = "MÜLLER@example.test"
+    equivalent = "mu\u0308ller@example.test"
+    with customer_db.begin() as connection:
+        connection.execute(Customer.__table__.update().where(Customer.customer_id == 1)
+                           .values(email=existing))
+
+    async def flow():
+        async with authenticated_client() as client:
+            data = {"customer_name": "중복 이메일 고객", "email": equivalent}
+            for path in ("/customers/new", "/customers/2/edit"):
+                rejected = await client.post(path, data=data)
+                assert rejected.status_code == 409
+                assert "이미 등록된 고객 이메일입니다." in rejected.text
+
+    asyncio.run(flow())
+    with customer_db.connect() as connection:
+        assert connection.scalar(select(Customer.email).where(Customer.customer_id == 1)) == existing
+        assert connection.scalar(select(Customer.email).where(Customer.customer_id == 2)) is None
+        assert connection.scalar(select(Customer.customer_id).where(Customer.email == equivalent)) is None
+
+
+def test_customer_registration_edit_order_history_and_soft_delete(customer_db):
+    fields = {
+        "customer_name": "통합 테스트 고객",
+        "email": "t4@example.test",
+        "phone": "010-1234-5678",
+        "address": "서울",
+        "grade": "일반",
+    }
+
+    async def flow():
+        async with authenticated_client() as client:
+            assert (await client.get("/customers/new")).status_code == 200
+            created = await client.post("/customers/new", data=fields, follow_redirects=True)
+            assert created.history[0].status_code == 303
+            assert created.status_code == 200
+            assert 'href="http://127.0.0.1/customers" aria-current="page">고객 목록</a>' in created.text
+            assert fields["customer_name"] in created.text
+            assert "총 10,001명" in created.text
+            duplicate = await client.post("/customers/new", data=fields | {"email": "T4@example.test"})
+            assert duplicate.status_code == 409
+            assert "이미 등록된 고객 이메일입니다." in duplicate.text
+
+            with customer_db.begin() as connection:
+                customer_id = connection.scalar(
+                    select(Customer.customer_id).where(Customer.email == fields["email"])
+                )
+                connection.execute(insert(Product), [
+                    {"product_id": 1, "product_name": "테스트 상품", "category": "테스트",
+                     "unit_price": 2000, "created_at": CREATED_AT},
+                    {"product_id": 2, "product_name": "다른 고객 상품", "category": "테스트",
+                     "unit_price": 3000, "created_at": CREATED_AT},
+                ])
+                connection.execute(insert(Order), [
+                    {"order_id": 1, "customer_id": customer_id, "product_id": 1, "employee_id": 1,
+                     "quantity": 2, "unit_price_at_order": 1750, "status": "paid", "ordered_at": CREATED_AT},
+                    {"order_id": 2, "customer_id": 1, "product_id": 2, "employee_id": 1,
+                     "quantity": 1, "unit_price_at_order": 3000, "status": "paid", "ordered_at": CREATED_AT},
+                ])
+                connection.execute(
+                    Customer.__table__.update().where(Customer.customer_id == 1)
+                    .values(email="existing@example.test")
+                )
+
+            path = f"/customers/{customer_id}"
+            form = await client.get(f"{path}/edit")
+            assert form.status_code == 200
+            assert 'href="http://127.0.0.1/customers" aria-current="location">고객 목록</a>' in form.text
+            assert fields["email"] in form.text
+
+            rejected = await client.post(f"{path}/edit", data=fields | {
+                "customer_name": "저장되면 안 되는 이름", "email": "EXISTING@example.test",
+            })
+            assert rejected.status_code == 409
+            assert "이미 등록된 고객 이메일입니다." in rejected.text
+            unchanged = await client.get(path)
+            assert fields["customer_name"] in unchanged.text and fields["email"] in unchanged.text
+
+            edited = await client.post(
+                f"{path}/edit", data=fields | {"customer_name": "수정된 고객"}, follow_redirects=True
+            )
+            assert edited.history[0].status_code == 303
+            assert edited.url.path == path
+            assert "수정된 고객" in edited.text
+            assert "테스트 상품" in edited.text and "3,500원" in edited.text
+            assert "다른 고객 상품" not in edited.text
+            assert (await client.post(f"{path}/hide")).status_code == 303
+            assert (await client.post(f"{path}/hide")).status_code == 303
+            assert (await client.get(path)).status_code == 404
+            assert (await client.get(f"{path}/edit")).status_code == 404
+            assert (await client.post(f"{path}/edit", data=fields)).status_code == 404
+            assert (await client.post("/customers/new", data=fields)).status_code == 409
+            last = await client.get("/customers", params={"page": 501})
+            assert "총 10,000명" in last.text
+            assert "수정된 고객" not in last.text
+            with customer_db.connect() as connection:
+                assert connection.scalar(
+                    select(Customer.customer_name).where(Customer.customer_id == customer_id)
+                ) == "수정된 고객"
+                assert connection.scalars(select(HiddenCustomer.customer_id)).all() == [customer_id]
+                assert connection.scalar(select(Order.order_id).where(Order.customer_id == customer_id)) == 1
 
     asyncio.run(flow())
