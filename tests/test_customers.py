@@ -178,3 +178,83 @@ def test_customer_search_matches_unicode_case_and_composed_characters(customer_d
                 assert "Élodie Straße" in response.text
 
     asyncio.run(check_search())
+
+
+def test_customer_filters_and_name_search_persist_across_pages(customer_db):
+    customers = Customer.__table__
+    with customer_db.begin() as connection:
+        connection.execute(
+            customers.update().where(Customer.customer_id <= 45)
+            .values(customer_name="이 민수", grade="VIP", address="서울특별시 강남구")
+        )
+        connection.execute(
+            customers.update().where(Customer.customer_id == 2).values(customer_name="민수 이")
+        )
+        connection.execute(
+            customers.update().where(Customer.customer_id == 44).values(grade="일반")
+        )
+        connection.execute(
+            customers.update().where(Customer.customer_id == 45).values(address="부산광역시 해운대구")
+        )
+        connection.execute(insert(HiddenCustomer), {"customer_id": 1})
+
+    async def check_filters():
+        async with authenticated_client() as client:
+            conditions = {"q": "민수 이", "grade": "VIP", "region": "서울특별시"}
+            first = await client.get("/customers", params=conditions)
+            assert first.status_code == 200
+            assert "총 42명" in first.text
+            assert "1 / 3 페이지" in first.text
+            assert first.text.count('<th scope="row">') == 20
+            assert '>민수 이' in first.text
+
+            next_link = re.search(r'<a href="([^"]+)" rel="next">다음</a>', first.text)
+            assert next_link is not None
+            second = await client.get(unescape(next_link[1]))
+            assert dict(second.request.url.params) == conditions | {"page": "2"}
+            for result in (second, await client.get(second.request.url)):
+                assert result.status_code == 200
+                assert "2 / 3 페이지" in result.text
+                assert '>이 민수' in result.text
+                assert 'value="민수 이"' in result.text
+                assert "<option selected>VIP</option>" in result.text
+                assert "<option selected>서울특별시</option>" in result.text
+
+            compact = await client.get("/customers", params=conditions | {"q": "이민수"})
+            assert "총 42명" in compact.text
+            assert '>민수 이' in compact.text
+            empty = await client.get("/customers", params=conditions | {"region": "제주특별자치도"})
+            assert empty.status_code == 200
+            assert "검색 결과가 없습니다." in empty.text
+            assert "<table" not in empty.text
+
+            unfiltered = await client.get("/customers", params={"q": "", "grade": "", "region": ""})
+            assert "총 9,999명" in unfiltered.text
+            assert unfiltered.text.count('<th scope="row">') == 20
+
+    asyncio.run(check_filters())
+
+
+def test_region_options_follow_the_request_length_limit(customer_db):
+    longest_region = "시" * 100
+    too_long = "도" * 101
+    with customer_db.begin() as connection:
+        connection.execute(Customer.__table__.update().where(Customer.customer_id == 1)
+                           .values(address=f"{longest_region} 테스트 주소"))
+        connection.execute(Customer.__table__.update().where(Customer.customer_id == 2)
+                           .values(address=f"{too_long} 테스트 주소"))
+
+    async def flow():
+        async with authenticated_client() as client:
+            page = await client.get("/customers", params={"page": 500})
+            assert f"<option>{longest_region}</option>" in page.text
+            assert f"<option>{too_long}</option>" not in page.text
+            filtered = await client.get("/customers", params={"region": longest_region})
+            assert filtered.status_code == 200
+            assert f"<option selected>{longest_region}</option>" in filtered.text
+            assert "총 1명" in filtered.text
+            assert "고객 00001" in filtered.text
+            invalid = await client.get("/customers", params={"region": too_long})
+            assert invalid.status_code == 422
+
+    asyncio.run(flow())

@@ -7,8 +7,26 @@
     <label class="customer-search-term">이름 또는 이메일
       <input name="q" type="search" value="{{ q }}" maxlength="200">
     </label>
+    <label>등급
+      <select name="grade">
+        <option value="">전체 등급</option>
+        {% if grade and grade not in grades %}<option selected>{{ grade }}</option>{% endif %}
+        {% for option in grades %}
+          <option{% if grade == option %} selected{% endif %}>{{ option }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>지역
+      <select name="region">
+        <option value="">전체 지역</option>
+        {% if region and region not in regions %}<option selected>{{ region }}</option>{% endif %}
+        {% for option in regions %}
+          <option{% if region == option %} selected{% endif %}>{{ option }}</option>
+        {% endfor %}
+      </select>
+    </label>
     <button class="customer-action" type="submit">검색</button>
-    {% if q %}<a href="{{ url_for('customers_page') }}">조건 초기화</a>{% endif %}
+    {% if q or grade or region %}<a href="{{ url_for('customers_page') }}">조건 초기화</a>{% endif %}
   </div>
 </form>
 <p class="customer-count">총 {{ "{:,}".format(total) }}명</p>
@@ -51,6 +69,6 @@
     </nav>
   {% endif %}
 {% else %}
-  <p>{{ "검색 결과가 없습니다." if q else "표시할 고객이 없습니다." }}</p>
+  <p>{{ "검색 결과가 없습니다." if q or grade or region else "표시할 고객이 없습니다." }}</p>
 {% endif %}
 {% endblock %}
