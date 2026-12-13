@@ -2,6 +2,7 @@
 
 from argparse import ArgumentParser
 from pathlib import Path
+from unicodedata import normalize
 
 from sqlalchemy import create_engine, event, inspect, update
 from sqlalchemy.engine import URL
@@ -16,9 +17,31 @@ engine = create_engine(
 )
 
 
+def fold_search_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return normalize("NFC", value.casefold())
+
+
+def customer_name_contains(name: str, query: str) -> bool:
+    name_parts = fold_search_text(name).split()
+    query_parts = fold_search_text(query).split()
+    compact_name = "".join(name_parts)
+    reversed_name = "".join(reversed(name_parts))
+    compact_query = "".join(query_parts)
+    reversed_query = "".join(reversed(query_parts))
+    return (
+        compact_query in compact_name
+        or compact_query in reversed_name
+        or reversed_query in compact_name
+    )
+
+
 @event.listens_for(engine, "connect")
 def configure_sqlite_connection(dbapi_connection, connection_record):
-    """SQLite 연결마다 외래 키 검사를 설정한다."""
+    """SQLite 연결마다 외래 키 검사와 유니코드 검색 함수를 설정한다."""
+    dbapi_connection.create_function("fold_search_text", 1, fold_search_text, deterministic=True)
+    dbapi_connection.create_function("customer_name_contains", 2, customer_name_contains, deterministic=True)
     cursor = dbapi_connection.cursor()
     try:
         cursor.execute("PRAGMA foreign_keys=ON")

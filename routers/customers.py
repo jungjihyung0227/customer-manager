@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from customer_queries import visible_customers
@@ -48,8 +48,15 @@ def customers_page(
     employee: ApprovedEmployee,
     session: Session = Depends(get_session),
     page: Annotated[int, Query(ge=1)] = 1,
+    q: Annotated[str, Query(max_length=200)] = "",
 ):
+    q = q.strip()
     customers = visible_customers()
+    if q:
+        customers = customers.where(or_(
+            func.customer_name_contains(Customer.customer_name, q) == 1,
+            func.instr(func.fold_search_text(Customer.email), func.fold_search_text(q)) > 0,
+        ))
     total = session.scalar(customers.with_only_columns(func.count(), maintain_column_froms=True))
     total_pages = (total + PAGE_SIZE - 1) // PAGE_SIZE
     page = min(page, max(1, total_pages))
@@ -59,5 +66,5 @@ def customers_page(
 
     return render_page(
         request, "customers.html", employee, customers=rows, total=total,
-        page=page, total_pages=total_pages,
+        page=page, total_pages=total_pages, q=q,
     )

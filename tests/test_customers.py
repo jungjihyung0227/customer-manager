@@ -122,3 +122,59 @@ def test_hidden_customers_excluded_from_rows_and_total(customer_db):
             assert "고객 10000" not in last.text
 
     asyncio.run(check_pages())
+
+
+def test_customer_search_name_email_and_pagination(customer_db):
+    with customer_db.begin() as connection:
+        connection.execute(insert(HiddenCustomer), {"customer_id": 1})
+        connection.execute(
+            Customer.__table__.update().where(Customer.customer_id == 10_000)
+            .values(customer_name="고객 10000 %_", email="Jeong@example.test")
+        )
+
+    async def check_search():
+        async with authenticated_client() as client:
+            first = await client.get("/customers", params={"q": " 고객 000 "})
+            assert first.status_code == 200
+            assert "총 98명" in first.text
+            assert "1 / 5 페이지" in first.text
+            assert "고객 00001" not in first.text
+            assert "고객 00002" in first.text
+            assert 'value="고객 000"' in first.text
+
+            next_link = re.search(r'<a href="([^"]+)" rel="next">다음</a>', first.text)
+            assert next_link is not None
+            second = await client.get(unescape(next_link[1]))
+            assert second.status_code == 200
+            assert "2 / 5 페이지" in second.text
+            assert "고객 00022" in second.text
+
+            for query in ("EONG@EXAM", "%_"):
+                match = await client.get("/customers", params={"q": query})
+                assert match.status_code == 200
+                assert "총 1명" in match.text
+                assert "고객 10000 %_" in match.text
+
+            empty = await client.get("/customers", params={"q": "검색어와 일치하는 고객 없음"})
+            assert empty.status_code == 200
+            assert "검색 결과가 없습니다." in empty.text
+
+    asyncio.run(check_search())
+
+
+def test_customer_search_matches_unicode_case_and_composed_characters(customer_db):
+    with customer_db.begin() as connection:
+        connection.execute(
+            Customer.__table__.update().where(Customer.customer_id == 1)
+            .values(customer_name="Élodie Straße", email="müller@example.test")
+        )
+
+    async def check_search():
+        async with authenticated_client() as client:
+            for query in ("E\u0301LOD", "STRASSE", "MU\u0308LLER@EXA"):
+                response = await client.get("/customers", params={"q": query})
+                assert response.status_code == 200
+                assert "총 1명" in response.text
+                assert "Élodie Straße" in response.text
+
+    asyncio.run(check_search())

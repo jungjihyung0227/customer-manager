@@ -2,6 +2,15 @@
 {% block title %}고객 관리 · Customer Manager{% endblock %}
 {% block content %}
 <h1>고객 관리</h1>
+<form class="customer-search" method="get" action="{{ url_for('customers_page') }}">
+  <div class="customer-search-controls">
+    <label class="customer-search-term">이름 또는 이메일
+      <input name="q" type="search" value="{{ q }}" maxlength="200">
+    </label>
+    <button class="customer-action" type="submit">검색</button>
+    {% if q %}<a href="{{ url_for('customers_page') }}">조건 초기화</a>{% endif %}
+  </div>
+</form>
 <p class="customer-count">총 {{ "{:,}".format(total) }}명</p>
 {% if customers %}
   <div class="customer-table" role="region" aria-label="고객 목록" tabindex="0">
@@ -42,6 +51,6 @@
     </nav>
   {% endif %}
 {% else %}
-  <p>표시할 고객이 없습니다.</p>
+  <p>{{ "검색 결과가 없습니다." if q else "표시할 고객이 없습니다." }}</p>
 {% endif %}
 {% endblock %}
