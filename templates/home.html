@@ -3,7 +3,11 @@
 {% block content %}
 {% if employee %}
   <h1>{{ employee.employee_name }}님 안녕하세요</h1>
-  <a class="customer-action" href="{{ url_for('customers_page') }}">고객 목록 바로가기</a>
+  {% if employee.customer_access_approved %}
+    <a class="customer-action" href="{{ url_for('customers_page') }}">고객 목록 바로가기</a>
+  {% else %}
+    <p>고객 관리 기능은 관리자 승인 후 이용할 수 있습니다.</p>
+  {% endif %}
   <a class="customer-action" href="{{ url_for('dashboard_page') }}">매출 대시보드</a>
 {% else %}
   <h1>Customer Manager</h1>

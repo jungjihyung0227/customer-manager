@@ -207,7 +207,8 @@ def login(
     if not secret:
         raise HTTPException(503, "인증 서버 설정을 확인해 주세요.")
     token = issue_token(employee.employee_id, secret, datetime.now(timezone.utc))
-    response = RedirectResponse(request.url_for("customers_page"), status_code=303)
+    next_page = "customers_page" if employee.customer_access_approved else "root"
+    response = RedirectResponse(request.url_for(next_page), status_code=303)
     set_token_cookie(request, response, token)
     return response
 

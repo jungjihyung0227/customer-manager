@@ -7,7 +7,7 @@ import bcrypt
 import jwt
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import sessionmaker
 
@@ -34,8 +34,10 @@ def sessions(tmp_path, monkeypatch):
         with closing(sqlite3.connect(copy)) as target:
             source.backup(target)
     engine = create_engine(URL.create("sqlite", database=str(copy)))
+    event.listen(engine, "connect", database.configure_sqlite_connection)
     session_factory = sessionmaker(bind=engine)
     monkeypatch.setattr(database, "engine", engine)
+    monkeypatch.setattr(database, "SessionLocal", session_factory)
     monkeypatch.setattr(auth, "SessionLocal", session_factory)
     monkeypatch.setenv("CUSTOMER_MANAGER_JWT_SECRET", SECRET)
     try:
@@ -55,6 +57,7 @@ def test_signup_login_protected_pages_and_logout(sessions):
             signup = await browser.post("/auth/signup", data=SIGNUP)
             assert signup.status_code == 303
             assert signup.headers["location"].endswith("/auth/login")
+            assert database.approve_customer_access(SIGNUP["email"])
 
             login = await browser.post("/auth/login", data=LOGIN)
             assert login.status_code == 303
@@ -134,6 +137,7 @@ def test_loopback_login_reuses_local_key_without_environment(sessions, tmp_path,
     async def flow():
         async with client() as browser:
             assert (await browser.post("/auth/signup", data=SIGNUP)).status_code == 303
+            assert database.approve_customer_access(SIGNUP["email"])
             assert not key_path.exists()
             assert (await browser.post("/auth/login", data=LOGIN)).status_code == 303
             token = browser.cookies[auth.COOKIE_NAME]
@@ -154,6 +158,7 @@ def test_inactive_employee_cannot_use_existing_token(sessions):
     async def flow():
         async with client() as browser:
             assert (await browser.post("/auth/signup", data=SIGNUP)).status_code == 303
+            assert database.approve_customer_access(SIGNUP["email"])
             assert (await browser.post("/auth/login", data=LOGIN)).status_code == 303
 
             with sessions() as session:
@@ -222,6 +227,7 @@ def test_sliding_expiration(sessions, minutes_left, renewed):
     async def flow():
         async with client() as browser:
             assert (await browser.post("/auth/signup", data=SIGNUP)).status_code == 303
+            assert database.approve_customer_access(SIGNUP["email"])
             assert (await browser.post("/auth/login", data=LOGIN)).status_code == 303
             claims = jwt.decode(browser.cookies[auth.COOKIE_NAME], SECRET, algorithms=["HS256"])
             expires_at = datetime.now(timezone.utc) + timedelta(minutes=minutes_left)
@@ -282,7 +288,7 @@ def test_employee_column_migration_preserves_legacy_rows(tmp_path, monkeypatch):
         database.init_db()
         with engine.connect() as connection:
             row = connection.exec_driver_sql("SELECT * FROM employees").one()
-            assert tuple(row) == (1, "기존 직원", None)
+            assert tuple(row) == (1, "기존 직원", None, None)
     finally:
         engine.dispose()
 

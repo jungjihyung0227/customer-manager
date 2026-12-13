@@ -18,6 +18,7 @@ app = FastAPI(title="Customer Manager", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(customers.router)
 app.include_router(dashboard.router)
+app.add_exception_handler(customers.CustomerAccessDenied, customers.customer_access_denied)
 
 
 @app.middleware("http")

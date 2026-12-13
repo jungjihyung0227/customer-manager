@@ -2,5 +2,5 @@
 {% block title %}{{ heading }}{% endblock %}
 {% block content %}
 <h1>{{ heading }}</h1>
-{% if error %}<a href="{{ url_for('login_page') }}">로그인 화면으로</a>{% endif %}
+{% if error and not employee %}<a href="{{ url_for('login_page') }}">로그인 화면으로</a>{% endif %}
 {% endblock %}

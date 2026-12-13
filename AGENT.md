@@ -16,9 +16,15 @@ Homebrew Python에서 `externally-managed-environment` 오류가 발생하면 �
 python3 -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-서버는 시작 시 `database.py`의 `init_db()`를 호출해 누락된 테이블을 생성하고, 필요한 경우 `employees.password_hash`를 nullable 칼럼으로 추가한다.
+서버는 시작 시 `database.py`의 `init_db()`를 호출해 누락된 테이블을 생성하고, 필요한 경우 `employees.password_hash`와 `employees.customer_access_approved`를 nullable 칼럼으로 추가한다.
 
 브라우저에서 `/auth/signup`으로 가입하고 `/auth/login`에서 로그인한다. 배포 환경에서 uvicorn을 직접 실행할 때는 UTF-8 기준 32바이트 이상의 서명 키를 `CUSTOMER_MANAGER_JWT_SECRET` 환경 변수로 제공한다. 여러 인스턴스에는 같은 키를 사용한다. 루프백 외 환경의 브라우저 인증에는 HTTPS가 필요하다.
+
+고객 목록·상세·변경 기능을 사용하려면 직원 계정에 대한 관리자 승인이 필요하다. 운영자가 해당 직원과 가입 계정을 직접 확인한 뒤 프로젝트 폴더에서 다음 명령으로 승인한다.
+
+```sh
+python3 database.py --approve-customer-access employee@example.com
+```
 
 JWT는 60분 동안 유효하다. 유효 기간이 5분 이하로 남았을 때 인증된 요청이 성공하면 새 JWT를 발급한다. 보호 화면에 만료 토큰을 보낸 브라우저는 만료 안내가 있는 로그인 화면으로 이동한다. `Accept: application/json` 요청의 인증 실패는 401 JSON으로 응답한다.
 
