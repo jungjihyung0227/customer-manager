@@ -7,17 +7,22 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Form, HTTPException, Path, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
-from sqlalchemy import func, insert, or_, select, update
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from customer_queries import customer_is_visible, visible_customers
+from customer_queries import (
+    REGION_MAX_LENGTH,
+    count_customers,
+    customer_is_visible,
+    customer_page_count,
+    list_customer_page,
+    visible_customers,
+)
 from models import Customer, Employee, HiddenCustomer, Order, Product
 from routers.auth import check_form_origin, current_employee, get_session, protected_page, render_page
 
 router = APIRouter(prefix="/customers", tags=["고객"])
-PAGE_SIZE = 20
-REGION_MAX_LENGTH = 100
 GRADES = ("신규", "일반", "VIP")
 NOT_FOUND = "고객을 찾을 수 없습니다."
 DUPLICATE_EMAIL = "이미 등록된 고객 이메일입니다."
@@ -71,35 +76,11 @@ def customers_page(
     region: Annotated[str, Query(max_length=REGION_MAX_LENGTH)] = "",
 ):
     q, grade, region = q.strip(), grade.strip(), region.strip()
-    customers = visible_customers()
-    address_region = func.customer_region(Customer.address)
-    regions = session.scalars(
-        customers.with_only_columns(address_region)
-        .where(func.length(address_region) <= REGION_MAX_LENGTH)
-        .distinct()
-        .order_by(address_region)
-    ).all()
-
-    if q:
-        customers = customers.where(or_(
-            func.customer_name_contains(Customer.customer_name, q) == 1,
-            func.instr(func.fold_search_text(Customer.email), func.fold_search_text(q)) > 0,
-        ))
-    if grade:
-        customers = customers.where(Customer.grade == grade)
-    if region:
-        customers = customers.where(address_region == region)
-
-    total = session.scalar(customers.with_only_columns(func.count(), maintain_column_froms=True))
-    total_pages = (total + PAGE_SIZE - 1) // PAGE_SIZE
-    page = min(page, max(1, total_pages))
-    rows = session.scalars(
-        customers.order_by(Customer.customer_id).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)
-    ).all()
+    result = list_customer_page(session, page=page, q=q, grade=grade, region=region)
     return render_page(
-        request, "customers.html", employee, customers=rows, total=total,
-        page=page, total_pages=total_pages, q=q, grade=grade, region=region,
-        grades=GRADES, regions=regions,
+        request, "customers.html", employee, customers=result.customers, total=result.total,
+        page=result.page, total_pages=result.total_pages, q=q, grade=grade, region=region,
+        grades=GRADES, regions=result.regions,
     )
 
 
@@ -155,11 +136,9 @@ def save_customer(request, employee, session, fields, customer_id=None):
                 created_at=datetime.now(ZoneInfo("Asia/Seoul")).strftime("%Y-%m-%d %H:%M:%S"),
             ))
             session.flush()
-            total = session.scalar(
-                visible_customers().with_only_columns(func.count(), maintain_column_froms=True)
-            )
+            total = count_customers(session, visible_customers())
             location = request.url_for("customers_page").include_query_params(
-                page=(total + PAGE_SIZE - 1) // PAGE_SIZE
+                page=customer_page_count(total)
             )
         else:
             result = session.execute(
