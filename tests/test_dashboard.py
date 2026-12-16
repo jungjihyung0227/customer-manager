@@ -2,9 +2,13 @@ import asyncio
 import csv
 import json
 import re
+import sqlite3
 from datetime import datetime, timezone
 from io import BytesIO, StringIO
+from pathlib import Path
 from time import perf_counter
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -15,6 +19,7 @@ from sqlalchemy import create_engine, event, insert
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import sessionmaker
 
+import dashboard_questions
 import database
 from main import app
 from models import Customer, Employee, HiddenCustomer, Order, Product
@@ -29,6 +34,7 @@ def dashboard_db(tmp_path, monkeypatch):
     engine = create_engine(URL.create("sqlite", database=str(tmp_path / "dashboard.db")))
     event.listen(engine, "connect", database.configure_sqlite_connection)
     monkeypatch.setattr(database, "engine", engine)
+    monkeypatch.setattr(dashboard_questions, "DB_PATH", Path(engine.url.database))
     monkeypatch.setattr(auth, "SessionLocal", sessionmaker(bind=engine))
     monkeypatch.setattr(dashboard, "current_month", lambda: "2026-01-01")
     monkeypatch.setenv("CUSTOMER_MANAGER_JWT_SECRET", SECRET)
@@ -55,9 +61,11 @@ def dashboard_client(employee_id=None):
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1", cookies=cookies)
 
 
-def get_dashboard(employee_id=None, path="/dashboard"):
+def get_dashboard(employee_id=None, path="/dashboard", question=None):
     async def request_page():
         async with dashboard_client(employee_id) as browser:
+            if question is not None:
+                return await browser.post(path, data={"question": question})
             return await browser.get(path)
 
     return asyncio.run(request_page())
@@ -207,3 +215,182 @@ def test_revenue_exports_apply_row_limit_and_require_approval(sales_dashboard_db
     pdf = PdfReader(BytesIO(get_dashboard(1, "/dashboard/export/pdf").content))
     text = pdf.pages[0].extract_text()
     assert "2025-02" in text and "2025-03" in text and "2025-04" not in text
+
+
+def test_dashboard_question_sends_actual_schema_and_renders_sql_and_result(sales_dashboard_db, monkeypatch):
+    with sales_dashboard_db.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE runtime_example (test_id INTEGER, test_date TEXT)")
+    sql = '/* DB 조회 */ select count(*) AS "고객 수" FROM customers;'
+    raw = "결과:\n```json\n" + json.dumps({"sql": sql, "explanation": "등록 고객 수를 조회합니다."}) + "\n```"
+    sdk = MagicMock()
+    create = sdk.return_value.__enter__.return_value.chat.completions.create
+    create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=raw))])
+    monkeypatch.setattr(dashboard_questions, "OpenAI", sdk)
+    question = "신규 고객수 알려줘"
+    response = get_dashboard(1, "/dashboard/ask", question)
+    assert response.status_code == 200
+    assert "등록 고객 수를 조회합니다." in response.text
+    assert "select count(*)" in response.text
+    assert "<td>3</td>" in response.text
+    request = create.call_args.kwargs
+    assert request["model"] == "gpt-5.4-mini"
+    assert request["response_format"] == {"type": "json_object"}
+    assert request["messages"][1] == {"role": "user", "content": question}
+    system = request["messages"][0]
+    assert system["role"] == "system"
+    payload = json.loads(system["content"].split("실제 SQLite 스키마(JSON)\n", 1)[1])
+    with sales_dashboard_db.connect() as connection:
+        expected = {
+            name: {column[1] for column in connection.exec_driver_sql(
+                "SELECT * FROM pragma_table_xinfo(?)", (name,)
+            )}
+            for name, in connection.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+    actual = {table["table"]: {column["name"] for column in table["columns"]} for table in payload}
+    assert actual == expected
+    assert {"ordered_at", "quantity", "unit_price_at_order"} <= actual["orders"]
+    assert "created_at" in actual["customers"]
+
+
+def test_dashboard_question_displays_and_logs_the_underlying_error(dashboard_db, monkeypatch, caplog):
+    sdk = MagicMock()
+    create = sdk.return_value.__enter__.return_value.chat.completions.create
+    create.return_value = SimpleNamespace(choices=[
+        SimpleNamespace(message=SimpleNamespace(content="모델 원문: JSON 아닌 텍스트"))
+    ])
+    monkeypatch.setattr(dashboard_questions, "OpenAI", sdk)
+    parse_error = get_dashboard(1, "/dashboard/ask", "고객 수")
+    assert parse_error.status_code == 502
+    assert "ValueError: OpenAI 응답에서" in parse_error.text
+    assert "모델 원문: JSON 아닌 텍스트" in caplog.text
+
+    create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+        content='{"sql":"SELECT absent_column FROM customers","explanation":"고객 수를 조회합니다."}'
+    ))])
+    missing = get_dashboard(1, "/dashboard/ask", "고객 수")
+    assert missing.status_code == 502
+    assert "OperationalError: no such column: absent_column" in missing.text
+    assert "OperationalError: no such column: absent_column" in caplog.text
+    assert "SELECT absent_column FROM customers" in missing.text
+
+
+def test_dashboard_question_requires_approval_before_calling_openai(dashboard_db, monkeypatch):
+    sdk = MagicMock()
+    monkeypatch.setattr(dashboard_questions, "OpenAI", sdk)
+    assert get_dashboard(path="/dashboard/ask", question="고객 수").status_code == 401
+    assert get_dashboard(2, "/dashboard/ask", "고객 수").status_code == 403
+    sdk.assert_not_called()
+
+
+@pytest.mark.parametrize("model_plan", [
+    {"sql": None, "explanation": "탈퇴 기록이 없습니다.", "alternative": None},
+    {"sql": 'SELECT count(*) FROM customers WHERE withdrawn_at IS NOT NULL', "explanation": "탈퇴 고객 수"},
+    {"sql": 'SELECT count(*) FROM hidden_customers', "explanation": "탈퇴 고객 수"},
+])
+def test_withdrawal_question_offers_hidden_customer_count_without_executing_sql(
+    dashboard_db, monkeypatch, model_plan,
+):
+    sdk = MagicMock()
+    create = sdk.return_value.__enter__.return_value.chat.completions.create
+    create.return_value = SimpleNamespace(choices=[
+        SimpleNamespace(message=SimpleNamespace(content=json.dumps(model_plan)))
+    ])
+    monkeypatch.setattr(dashboard_questions, "OpenAI", sdk)
+    execution = MagicMock()
+    monkeypatch.setattr(dashboard, "execute_select", execution)
+
+    response = get_dashboard(1, "/dashboard/ask", "탈퇴 고객 수")
+    assert response.status_code == 200
+    assert "이 데이터로는 답할 수 없습니다." in response.text
+    assert "혹시 숨김 처리된 고객 수를 보여드릴까요?" in response.text
+    assert "<h3>생성된 SQL</h3>" not in response.text
+    assert "<h3>조회 결과</h3>" not in response.text
+    create.assert_called_once()
+    execution.assert_not_called()
+
+
+@pytest.mark.parametrize("question", [
+    "탈퇴 대신 숨김 고객 수를 보여줘",
+    "탈퇴 고객 수가 아니라 숨김 고객 수를 보여줘",
+])
+def test_question_explicitly_choosing_hidden_customer_count_still_runs(
+    sales_dashboard_db, monkeypatch, question,
+):
+    sdk = MagicMock()
+    create = sdk.return_value.__enter__.return_value.chat.completions.create
+    create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+        content='{"sql":"SELECT COUNT(*) FROM hidden_customers","explanation":"숨김 고객 수를 조회합니다."}'
+    ))])
+    monkeypatch.setattr(dashboard_questions, "OpenAI", sdk)
+
+    response = get_dashboard(1, "/dashboard/ask", question)
+    assert response.status_code == 200
+    assert "숨김 고객 수를 조회합니다." in response.text
+    assert "<td>1</td>" in response.text
+    assert dashboard_questions.UNANSWERABLE not in response.text
+
+
+def test_unavailable_concept_displays_model_alternative_without_sql(dashboard_db, monkeypatch):
+    sdk = MagicMock()
+    create = sdk.return_value.__enter__.return_value.chat.completions.create
+    create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({
+        "sql": None, "explanation": "방문 이력은 저장되지 않습니다.",
+        "alternative": "혹시 주문한 고객 수를 물으신 건가요?",
+    })))])
+    monkeypatch.setattr(dashboard_questions, "OpenAI", sdk)
+    execution = MagicMock()
+    monkeypatch.setattr(dashboard, "execute_select", execution)
+
+    response = get_dashboard(1, "/dashboard/ask", "지난달 매장 방문자 수")
+    assert response.status_code == 200
+    assert "이 데이터로는 답할 수 없습니다." in response.text
+    assert "혹시 주문한 고객 수를 물으신 건가요?" in response.text
+    assert "<h3>생성된 SQL</h3>" not in response.text
+    execution.assert_not_called()
+
+
+@pytest.mark.parametrize(("sql", "error"), [
+    ("SELECT withdrawn_at FROM customers", "no such column"),
+    ('SELECT "withdrawn_at" FROM customers', "no such column"),
+    ("SELECT COUNT(*) FROM withdrawn_customers", "no such table"),
+])
+def test_schema_is_validated_before_running_select(dashboard_db, monkeypatch, sql, error):
+    statements = []
+
+    class RecordingConnection(sqlite3.Connection):
+        def execute(self, statement, parameters=()):
+            statements.append(statement)
+            return super().execute(statement, parameters)
+
+    def recording_connection(path):
+        return sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, factory=RecordingConnection)
+
+    monkeypatch.setattr(dashboard_questions, "open_read_only", recording_connection)
+    with pytest.raises(sqlite3.OperationalError, match=error):
+        dashboard_questions.execute_select(sql)
+    assert statements == [f"EXPLAIN QUERY PLAN {sql}"]
+
+
+def test_read_only_sql_accepts_normalized_select_with_comments_and_ctes(dashboard_db):
+    assert dashboard_questions.execute_select("select 1;")[1] == [(1,)]
+    columns, rows, truncated = dashboard_questions.execute_select(
+        " ; -- 설명\n /* 주석 */  with sample as (select 'a;b' as value) "
+        'select value as "문자열" from sample; ; -- 끝'
+    )
+    assert columns == ["문자열"]
+    assert rows == [("a;b",)]
+    assert not truncated
+
+
+@pytest.mark.parametrize("sql", [
+    "/* 주석 */ update customers set customer_name = '테스트'",
+    "WITH sample AS (SELECT 1) DELETE FROM customers",
+    "SELECT 1; DROP TABLE customers",
+    "SELECT password_hash FROM employees",
+    "PRAGMA query_only = OFF",
+])
+def test_read_only_sql_rejects_mutation_and_credential_reads(dashboard_db, sql):
+    with pytest.raises((ValueError, sqlite3.DatabaseError)):
+        dashboard_questions.execute_select(sql)
+    with dashboard_db.connect() as connection:
+        assert connection.exec_driver_sql("SELECT COUNT(*) FROM customers").scalar_one() == 0

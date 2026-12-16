@@ -1,5 +1,7 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse
 
@@ -10,6 +12,7 @@ from routers import auth, customers, dashboard
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    load_dotenv(Path(__file__).resolve().with_name(".env"), override=False)
     init_db()
     yield
 

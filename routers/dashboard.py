@@ -1,19 +1,24 @@
+import logging
+import sqlite3
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, Response
+from openai import OpenAIError
 from sqlalchemy import Integer, Select, cast, func, select
 from sqlalchemy.orm import Session
 
 from customer_queries import count_customers, customer_is_visible, visible_customers
+from dashboard_questions import MODEL, execute_select, generate_sql, redact_api_key
 from database import begin_sqlite_read
-from models import Customer, Order
+from models import Customer, Employee, Order
 from report_exports import MAX_REPORT_ROWS, render_csv, render_pdf, render_xlsx
-from routers.auth import ApprovedEmployee, get_session, render_page
+from routers.auth import ApprovedEmployee, check_form_origin, get_session, render_page
 
 router = APIRouter(prefix="/dashboard", tags=["대시보드"])
+logger = logging.getLogger(__name__)
 
 
 def current_month():
@@ -57,6 +62,10 @@ def dashboard_page(
     employee: ApprovedEmployee,
     session: Session = Depends(get_session),
 ):
+    return render_dashboard(request, employee, session)
+
+
+def render_dashboard(request: Request, employee: Employee, session: Session, *, status_code=200, **context):
     begin_sqlite_read(session)
     sales = visible_sales()
     customer_count = count_customers(session, visible_customers())
@@ -73,7 +82,45 @@ def dashboard_page(
     return render_page(
         request, "dashboard.html", employee, customer_count=customer_count,
         order_count=order_count, revenue=revenue, average_order=average_order,
-        monthly_revenue=monthly_revenue,
+        monthly_revenue=monthly_revenue, model=MODEL,
+        status_code=status_code, **context,
+    )
+
+
+@router.post("/ask", response_class=HTMLResponse, dependencies=[Depends(check_form_origin)])
+def ask_dashboard(
+    request: Request,
+    employee: ApprovedEmployee,
+    question: Annotated[str, Form(max_length=1000)] = "",
+    session: Session = Depends(get_session),
+):
+    question = question.strip()
+    if not question:
+        return render_dashboard(
+            request, employee, session, status_code=400, question_error="질문을 입력해 주세요.",
+        )
+
+    sql = None
+    try:
+        plan = generate_sql(question)
+        sql = plan.sql
+        if sql is None:
+            return render_dashboard(
+                request, employee, session, question=question,
+                explanation=plan.explanation, question_alternative=plan.alternative,
+            )
+        columns, rows, truncated = execute_select(sql)
+    except (OpenAIError, ValueError, sqlite3.Error, IndexError) as error:
+        message = redact_api_key(f"{type(error).__name__}: {error}")
+        logger.error("대시보드 질문 오류: %s", message)
+        return render_dashboard(
+            request, employee, session, status_code=502, question=question,
+            generated_sql=sql, question_error=message,
+        )
+
+    return render_dashboard(
+        request, employee, session, question=question, generated_sql=sql,
+        explanation=plan.explanation, result_columns=columns, result_rows=rows, truncated=truncated,
     )
 
 
