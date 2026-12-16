@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}매출 대시보드 · Customer Manager{% endblock %}
+{% block head %}
+<style>
+  .dashboard-description { margin: -.8rem 0 1.6rem; color: var(--muted); }
+  .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: .8rem;
+    margin: 0 0 2rem;
+  }
+  .metric-card {
+    padding: 1rem 1.2rem;
+    border: 1px solid var(--line);
+    border-radius: .85rem;
+    background: #f5fbff;
+  }
+  .metric-card dt { color: var(--muted); font-size: .9rem; font-weight: 650; }
+  .metric-card dd {
+    margin: .35rem 0 0;
+    color: var(--blue-hover);
+    font-size: clamp(1.25rem, 2.35vw, 1.8rem);
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .revenue-panel {
+    padding: clamp(1rem, 3vw, 1.5rem);
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+  }
+  .revenue-panel h2 { margin-top: 0; margin-bottom: .4rem; }
+  .revenue-period { margin: 0 0 1rem; color: var(--muted); }
+  .revenue-chart { position: relative; height: clamp(15rem, 42vw, 22rem); }
+  .revenue-panel details { margin-top: 1rem; }
+  .revenue-panel summary { color: var(--blue-hover); cursor: pointer; }
+  .revenue-panel table { width: 100%; margin-top: .7rem; border-collapse: collapse; text-align: left; }
+  .revenue-panel td, .revenue-panel th { padding: .45rem .25rem; border-bottom: 1px solid var(--line); }
+  .revenue-panel td:last-child, .revenue-panel th:last-child { text-align: right; }
+</style>
+{% endblock %}
+{% block content %}
+<h1>매출 대시보드</h1>
+<p class="dashboard-description">전체 기간 기준 · 숨김 고객과 취소 주문 제외</p>
+<dl class="metric-grid">
+  <div class="metric-card"><dt>고객 수</dt><dd>{{ "{:,}".format(customer_count) }}명</dd></div>
+  <div class="metric-card"><dt>주문 수</dt><dd>{{ "{:,}".format(order_count) }}건</dd></div>
+  <div class="metric-card"><dt>총 매출</dt><dd>{{ "{:,}".format(revenue) }}원</dd></div>
+  <div class="metric-card"><dt>평균 주문 금액</dt><dd>{{ "{:,}".format(average_order) }}원</dd></div>
+</dl>
+<section class="revenue-panel" aria-labelledby="revenue-title">
+  <h2 id="revenue-title">월별 매출</h2>
+  <p class="revenue-period">{{ monthly_revenue[0].month }} ~ {{ monthly_revenue[-1].month }} · 주문일 기준</p>
+  <div class="revenue-chart" hidden>
+    <canvas id="monthly-revenue-chart" role="img" aria-label="최근 12개월 월별 매출 막대 차트"></canvas>
+  </div>
+  <details id="monthly-revenue-table" open>
+    <summary>월별 매출 표</summary>
+    <table aria-label="월별 매출">
+      <thead><tr><th scope="col">월</th><th scope="col">매출</th></tr></thead>
+      <tbody>
+        {% for month in monthly_revenue %}
+          <tr><th scope="row">{{ month.month }}</th><td>{{ "{:,}".format(month.revenue) }}원</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </details>
+</section>
+<script type="application/json" id="monthly-revenue-data">{{ monthly_revenue | tojson }}</script>
+<script defer crossorigin="anonymous" referrerpolicy="no-referrer"
+        integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ"
+        src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.1/chart.umd.min.js"></script>
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    if (typeof Chart !== "function") return;
+
+    const canvas = document.getElementById("monthly-revenue-chart");
+    const months = JSON.parse(document.getElementById("monthly-revenue-data").textContent);
+    const won = new Intl.NumberFormat("ko-KR");
+    const compactWon = new Intl.NumberFormat("ko-KR", { notation: "compact", maximumFractionDigits: 1 });
+    const theme = getComputedStyle(document.documentElement);
+    canvas.parentElement.hidden = false;
+
+    new Chart(canvas, {
+      type: "bar",
+      data: {
+        labels: months.map(({ month }) => month),
+        datasets: [{
+          label: "매출",
+          data: months.map(({ revenue }) => revenue),
+          backgroundColor: theme.getPropertyValue("--blue").trim(),
+          hoverBackgroundColor: theme.getPropertyValue("--blue-hover").trim(),
+          borderRadius: 5,
+          maxBarThickness: 48,
+        }],
+      },
+      options: {
+        animation: false,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: ({ parsed }) => won.format(parsed.y) + "원" } },
+        },
+        scales: {
+          x: { grid: { display: false } },
+          y: { beginAtZero: true, ticks: { callback: value => compactWon.format(value) + "원" } },
+        },
+      },
+    });
+
+    document.getElementById("monthly-revenue-table").open = false;
+  });
+</script>
+{% endblock %}

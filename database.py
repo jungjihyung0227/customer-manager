@@ -6,7 +6,7 @@ from unicodedata import normalize
 
 from sqlalchemy import create_engine, event, inspect, update
 from sqlalchemy.engine import URL
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from models import Base, Employee
 
@@ -60,6 +60,13 @@ EMPLOYEE_COLUMN_TYPES = {
     "password_hash": "TEXT",
     "customer_access_approved": "BOOLEAN",
 }
+
+
+def begin_sqlite_read(session: Session) -> None:
+    # SQLite의 기본 드라이버는 SELECT만으로 읽기 트랜잭션을 시작하지 않는다.
+    connection = session.connection()
+    if not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN")
 
 
 def init_db():

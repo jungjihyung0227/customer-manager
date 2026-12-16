@@ -2,12 +2,13 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
 import bcrypt
 import jwt
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -26,6 +27,7 @@ TOKEN_ISSUER = "customer-manager"
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 EXPIRED_MESSAGE = "세션이 만료되었습니다"
 LOGIN_REQUIRED = "로그인이 필요합니다."
+APPROVAL_REQUIRED = "고객 및 매출 데이터는 관리자 승인 후 이용할 수 있습니다."
 LOGIN_ERROR = "이메일 또는 비밀번호가 올바르지 않습니다."
 DUPLICATE_EMAIL = "이미 가입된 이메일입니다."
 DUMMY_HASH = bcrypt.hashpw(b"dummy-password", bcrypt.gensalt())
@@ -124,6 +126,33 @@ def render_page(request, name, employee=None, *, status_code=200, **context):
         status_code=status_code,
         headers={"Cache-Control": "no-store"},
     )
+
+
+class CustomerAccessDenied(Exception):
+    def __init__(self, response: Response):
+        self.response = response
+
+
+async def customer_access_denied(request: Request, error: CustomerAccessDenied) -> Response:
+    return error.response
+
+
+def require_customer_access(
+    request: Request, employee: Employee | None = Depends(current_employee),
+) -> Employee:
+    if employee is None:
+        raise CustomerAccessDenied(protected_page(request, employee, heading="고객 관리"))
+    if not employee.customer_access_approved:
+        if "application/json" in request.headers.get("accept", "").lower():
+            raise HTTPException(403, APPROVAL_REQUIRED, headers={"Cache-Control": "no-store"})
+        raise CustomerAccessDenied(render_page(
+            request, "page.html", employee, heading="고객 관리",
+            status_code=403, error=APPROVAL_REQUIRED,
+        ))
+    return employee
+
+
+ApprovedEmployee = Annotated[Employee, Depends(require_customer_access)]
 
 
 def check_form_origin(request: Request):

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session
 
+from database import begin_sqlite_read
 from models import Customer, HiddenCustomer
 
 PAGE_SIZE = 20
@@ -44,10 +45,7 @@ def customer_page_count(total: int) -> int:
 def list_customer_page(
     session: Session, *, page: int, q: str, grade: str, region: str,
 ) -> CustomerPage:
-    # SQLite의 기본 드라이버는 SELECT만으로 읽기 트랜잭션을 시작하지 않는다.
-    connection = session.connection()
-    if not connection.connection.driver_connection.in_transaction:
-        connection.exec_driver_sql("BEGIN")
+    begin_sqlite_read(session)
 
     customers = visible_customers()
     address_region = func.customer_region(Customer.address)

@@ -5,7 +5,7 @@ from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Path, Query, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import IntegrityError
@@ -19,42 +19,14 @@ from customer_queries import (
     list_customer_page,
     visible_customers,
 )
-from models import Customer, Employee, HiddenCustomer, Order, Product
-from routers.auth import check_form_origin, current_employee, get_session, protected_page, render_page
+from models import Customer, HiddenCustomer, Order, Product
+from routers.auth import ApprovedEmployee, check_form_origin, get_session, render_page
 
 router = APIRouter(prefix="/customers", tags=["고객"])
 GRADES = ("신규", "일반", "VIP")
 NOT_FOUND = "고객을 찾을 수 없습니다."
 DUPLICATE_EMAIL = "이미 등록된 고객 이메일입니다."
-APPROVAL_REQUIRED = "고객 관리 기능은 관리자 승인 후 이용할 수 있습니다."
 CustomerId = Annotated[int, Path(ge=1, le=2**63 - 1)]
-
-
-class CustomerAccessDenied(Exception):
-    def __init__(self, response: Response):
-        self.response = response
-
-
-async def customer_access_denied(request: Request, error: CustomerAccessDenied) -> Response:
-    return error.response
-
-
-def require_customer_access(
-    request: Request, employee: Employee | None = Depends(current_employee),
-) -> Employee:
-    if employee is None:
-        raise CustomerAccessDenied(protected_page(request, employee, heading="고객 관리"))
-    if not employee.customer_access_approved:
-        if "application/json" in request.headers.get("accept", "").lower():
-            raise HTTPException(403, APPROVAL_REQUIRED, headers={"Cache-Control": "no-store"})
-        raise CustomerAccessDenied(render_page(
-            request, "page.html", employee, heading="고객 관리",
-            status_code=403, error=APPROVAL_REQUIRED,
-        ))
-    return employee
-
-
-ApprovedEmployee = Annotated[Employee, Depends(require_customer_access)]
 
 
 class CustomerForm(BaseModel):
