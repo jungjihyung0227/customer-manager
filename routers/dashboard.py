@@ -4,13 +4,16 @@ from datetime import datetime
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
+import jwt
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from openai import OpenAIError
+from pydantic import BaseModel, Field
 from sqlalchemy import Integer, Select, cast, func, select
 from sqlalchemy.orm import Session
 
 from customer_queries import count_customers, customer_is_visible, visible_customers
+from dashboard_insights import InsightMetrics, generate_insight, issue_insight_snapshot, read_insight_snapshot
 from dashboard_questions import MODEL, execute_select, generate_sql, redact_api_key
 from database import begin_sqlite_read
 from models import Customer, Employee, Order
@@ -19,6 +22,10 @@ from routers.auth import ApprovedEmployee, check_form_origin, get_session, rende
 
 router = APIRouter(prefix="/dashboard", tags=["대시보드"])
 logger = logging.getLogger(__name__)
+
+
+class InsightRequest(BaseModel):
+    snapshot: str = Field(max_length=4096)
 
 
 def current_month():
@@ -79,12 +86,31 @@ def render_dashboard(request: Request, employee: Employee, session: Session, *, 
     monthly_revenue = [
         dict(row) for row in session.execute(monthly_revenue_query(current_month())).mappings()
     ]
+    insight_snapshot = None
+    if status_code == 200:
+        insight_snapshot = issue_insight_snapshot(request, InsightMetrics(
+            customer_count=customer_count, order_count=order_count,
+            revenue=revenue, average_order=average_order,
+        ))
+
     return render_page(
         request, "dashboard.html", employee, customer_count=customer_count,
         order_count=order_count, revenue=revenue, average_order=average_order,
-        monthly_revenue=monthly_revenue, model=MODEL,
+        monthly_revenue=monthly_revenue, model=MODEL, insight_snapshot=insight_snapshot,
         status_code=status_code, **context,
     )
+
+
+@router.post("/insight", dependencies=[Depends(check_form_origin)])
+def dashboard_insight(request: Request, payload: InsightRequest) -> Response:
+    headers = {"Cache-Control": "no-store"}
+    try:
+        metrics = read_insight_snapshot(request, payload.snapshot)
+        summary = generate_insight(metrics)
+    except (jwt.InvalidTokenError, OpenAIError, ValueError, IndexError) as error:
+        logger.info("AI Insight 생략: %s", type(error).__name__)
+        return Response(status_code=204, headers=headers)
+    return JSONResponse({"summary": summary}, headers=headers)
 
 
 @router.post("/ask", response_class=HTMLResponse, dependencies=[Depends(check_form_origin)])

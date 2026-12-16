@@ -12,6 +12,8 @@ from unittest.mock import MagicMock
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from openai import APITimeoutError
+from httpx import Request as HTTPRequest
 from openpyxl import load_workbook
 from pypdf import PdfReader
 from reportlab.lib.pagesizes import A4, landscape
@@ -19,6 +21,7 @@ from sqlalchemy import create_engine, event, insert
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import sessionmaker
 
+import dashboard_insights
 import dashboard_questions
 import database
 from main import app
@@ -142,6 +145,80 @@ def test_dashboard_requires_approved_staff(dashboard_db):
     rejected = get_dashboard(2)
     assert rejected.status_code == 403
     assert "월별 매출 표" not in rejected.text
+
+
+def test_insight_uses_dashboard_snapshot_without_additional_queries(sales_dashboard_db, monkeypatch):
+    sdk = MagicMock()
+    create = sdk.return_value.__enter__.return_value.chat.completions.create
+    create.return_value = SimpleNamespace(choices=[
+        SimpleNamespace(message=SimpleNamespace(content='{"action":"review_customers"}'))
+    ])
+    monkeypatch.setattr(dashboard_insights, "OpenAI", sdk)
+    statements = []
+
+    @event.listens_for(sales_dashboard_db, "before_cursor_execute")
+    def track_statement(connection, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    async def check():
+        async with dashboard_client(1) as browser:
+            monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+            normal = await browser.get("/dashboard")
+            assert normal.status_code == 200
+            assert 'id="ai-insight"' not in normal.text
+            baseline = statements.copy()
+            statements.clear()
+
+            monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+            with_insight = await browser.get("/dashboard")
+            assert with_insight.status_code == 200
+            assert statements == baseline
+            assert 'aria-labelledby="ai-insight-title" hidden' in with_insight.text
+            sdk.assert_not_called()
+            snapshot = re.search(r'data-snapshot="([^"]+)"', with_insight.text)[1]
+            statements.clear()
+
+            response = await browser.post("/dashboard/insight", json={"snapshot": snapshot})
+            assert response.status_code == 200
+            assert statements == []
+            assert response.json()["summary"] == (
+                "전체 매출은 12,001원이고 주문은 4건입니다. "
+                "현재 집계에는 전주 대비 변화와 상위 고객의 매출 비중이 포함되어 있지 않습니다. "
+                "고객별 주문 금액을 비교해 매출이 특정 고객에 집중되는지 점검해 보세요."
+            )
+            assert json.loads(create.call_args.kwargs["messages"][1]["content"]) == {
+                "customer_count": 2, "order_count": 4, "revenue": 12001, "average_order": 3000,
+            }
+
+    asyncio.run(check())
+
+
+def test_insight_hides_on_timeout_invalid_model_output_or_wrong_session(sales_dashboard_db, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    sdk = MagicMock()
+    create = sdk.return_value.__enter__.return_value.chat.completions.create
+    monkeypatch.setattr(dashboard_insights, "OpenAI", sdk)
+
+    async def check():
+        async with dashboard_client(1) as browser, dashboard_client(2) as other:
+            page = await browser.get("/dashboard")
+            snapshot = re.search(r'data-snapshot="([^"]+)"', page.text)[1]
+            payload = {"snapshot": snapshot}
+            assert (await other.post("/dashboard/insight", json=payload)).status_code == 204
+            sdk.assert_not_called()
+
+            create.side_effect = APITimeoutError(request=HTTPRequest("POST", "https://api.openai.com"))
+            assert (await browser.post("/dashboard/insight", json=payload)).status_code == 204
+            create.side_effect = None
+            create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+                content='{"action":"review_customers","summary":"성장률 999%"}'
+            ))])
+            rejected = await browser.post("/dashboard/insight", json=payload)
+            assert rejected.status_code == 204
+            assert not rejected.content
+            assert "총 매출" in page.text and "월별 매출" in page.text
+
+    asyncio.run(check())
 
 
 def test_revenue_csv_download_has_utf8_bom_and_chart_values(sales_dashboard_db):

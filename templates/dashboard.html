@@ -40,7 +40,7 @@
   .revenue-panel table { width: 100%; margin-top: .7rem; border-collapse: collapse; text-align: left; }
   .revenue-panel td, .revenue-panel th { padding: .45rem .25rem; border-bottom: 1px solid var(--line); }
   .revenue-panel td:last-child, .revenue-panel th:last-child { text-align: right; }
-  .dashboard-question { background: var(--surface); color: #4b5563; }
+  .dashboard-question, .dashboard-insight { background: var(--surface); color: #4b5563; }
   .dashboard-question {
     --question-line: #e1e5ea;
     margin: 0 0 1.6rem;
@@ -67,6 +67,15 @@
   .question-answer .customer-table thead,
   .question-answer .customer-table tbody tr:nth-child(even) { background: var(--surface); }
   .question-answer [role="alert"] { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .dashboard-insight {
+    margin: 0 0 1.6rem;
+    padding: 1rem 1.2rem;
+    border: 1px solid var(--line);
+    border-inline-start: .3rem solid var(--blue);
+    border-radius: .85rem;
+  }
+  .dashboard-insight h2 { margin: 0 0 .3rem; font-size: 1.1rem; }
+  .dashboard-insight p { margin: 0; }
 </style>
 {% endblock %}
 {% block content %}
@@ -118,6 +127,31 @@
   <div class="metric-card"><dt>총 매출</dt><dd>{{ "{:,}".format(revenue) }}원</dd></div>
   <div class="metric-card"><dt>평균 주문 금액</dt><dd>{{ "{:,}".format(average_order) }}원</dd></div>
 </dl>
+{% if insight_snapshot %}
+  <section id="ai-insight" class="dashboard-insight" aria-labelledby="ai-insight-title" hidden
+           data-url="{{ url_for('dashboard_insight') }}" data-snapshot="{{ insight_snapshot }}">
+    <h2 id="ai-insight-title">AI Insight</h2>
+    <p id="ai-insight-summary"></p>
+  </section>
+  <script>
+    (() => {
+      const insight = document.getElementById("ai-insight");
+      fetch(insight.dataset.url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ snapshot: insight.dataset.snapshot }),
+      }).then(async response => {
+        if (response.status !== 200) return;
+        const { summary } = await response.json();
+        if (typeof summary !== "string" || !summary.trim()) return;
+        document.getElementById("ai-insight-summary").textContent = summary;
+        insight.hidden = false;
+      }).catch(() => {
+        insight.hidden = true;
+      });
+    })();
+  </script>
+{% endif %}
 <section class="revenue-panel" aria-labelledby="revenue-title">
   <div class="revenue-heading">
     <div>
