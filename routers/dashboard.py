@@ -1,14 +1,16 @@
 from datetime import datetime
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import Integer, Select, cast, func, select
 from sqlalchemy.orm import Session
 
 from customer_queries import count_customers, customer_is_visible, visible_customers
 from database import begin_sqlite_read
 from models import Customer, Order
+from report_exports import MAX_REPORT_ROWS, render_csv, render_pdf, render_xlsx
 from routers.auth import ApprovedEmployee, get_session, render_page
 
 router = APIRouter(prefix="/dashboard", tags=["대시보드"])
@@ -73,3 +75,33 @@ def dashboard_page(
         order_count=order_count, revenue=revenue, average_order=average_order,
         monthly_revenue=monthly_revenue,
     )
+
+
+@router.get("/export/{file_format}", response_class=Response)
+def export_monthly_revenue(
+    file_format: Literal["csv", "xlsx", "pdf"],
+    employee: ApprovedEmployee,
+    session: Session = Depends(get_session),
+):
+    month = current_month()
+    capped_rows = monthly_revenue_query(month).limit(MAX_REPORT_ROWS).subquery()
+    result = session.execute(
+        select(capped_rows.c.month, capped_rows.c.revenue, func.sum(capped_rows.c.revenue).over())
+        .order_by(capped_rows.c.month)
+    ).all()
+    rows = [(row.month, row.revenue) for row in result]
+    total = result[0][2] if result else 0
+
+    if file_format == "csv":
+        content, media_type = render_csv(rows), "text/csv; charset=utf-8"
+    elif file_format == "xlsx":
+        content = render_xlsx(rows, total)
+        media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    else:
+        content, media_type = render_pdf(rows, total), "application/pdf"
+
+    filename = f"report_{month[:7]}.{file_format}"
+    return Response(content, media_type=media_type, headers={
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Cache-Control": "no-store",
+    })

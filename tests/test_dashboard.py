@@ -1,11 +1,16 @@
 import asyncio
+import csv
 import json
 import re
 from datetime import datetime, timezone
+from io import BytesIO, StringIO
 from time import perf_counter
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from openpyxl import load_workbook
+from pypdf import PdfReader
+from reportlab.lib.pagesizes import A4, landscape
 from sqlalchemy import create_engine, event, insert
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import sessionmaker
@@ -103,6 +108,8 @@ def test_dashboard_renders_database_totals_and_monthly_revenue(sales_dashboard_d
     assert "<dt>평균 주문 금액</dt><dd>3,000원</dd>" in response.text
     assert "new Chart(canvas" in response.text
     assert 'integrity="sha384-' in response.text
+    for file_format in ("csv", "xlsx", "pdf"):
+        assert f'/dashboard/export/{file_format}"' in response.text
     months = chart_data(response)
     assert len(months) == 12
     assert months[0] == {"month": "2025-02", "revenue": 5000}
@@ -127,3 +134,76 @@ def test_dashboard_requires_approved_staff(dashboard_db):
     rejected = get_dashboard(2)
     assert rejected.status_code == 403
     assert "월별 매출 표" not in rejected.text
+
+
+def test_revenue_csv_download_has_utf8_bom_and_chart_values(sales_dashboard_db):
+    response = get_dashboard(1, "/dashboard/export/csv")
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == 'attachment; filename="report_2026-01.csv"'
+    assert response.headers["content-type"] == "text/csv; charset=utf-8"
+    assert response.content.startswith(b"\xef\xbb\xbf")
+    actual = list(csv.reader(StringIO(response.content.decode("utf-8-sig"))))
+    expected = chart_data(get_dashboard(1))
+    assert actual == [["월", "매출(원)"]] + [[row["month"], str(row["revenue"])] for row in expected]
+
+
+def test_revenue_excel_download_stores_numeric_amounts_and_total(sales_dashboard_db):
+    response = get_dashboard(1, "/dashboard/export/xlsx")
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == 'attachment; filename="report_2026-01.xlsx"'
+    workbook = load_workbook(BytesIO(response.content), data_only=True)
+    try:
+        sheet = workbook["월별 매출"]
+        expected_rows = [(row["month"], row["revenue"]) for row in chart_data(get_dashboard(1))]
+        assert sheet["B1"].value == "매출(원)"
+        assert all(cell.data_type == "n" for cell in sheet["B"][1:])
+        assert list(sheet.values)[1:-1] == expected_rows
+        assert sheet["B2"].value == 5000
+        assert sheet["B3"].value == 0
+        assert sheet["B13"].value == 5000
+        assert sheet["A14"].value == "합계"
+        assert sheet["B14"].value == 10_000
+    finally:
+        workbook.close()
+
+
+def test_revenue_pdf_download_embeds_korean_font_in_landscape_a4(sales_dashboard_db):
+    response = get_dashboard(1, "/dashboard/export/pdf")
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == 'attachment; filename="report_2026-01.pdf"'
+    assert response.headers["content-type"] == "application/pdf"
+    document = PdfReader(BytesIO(response.content))
+    assert len(document.pages) == 1
+    page = document.pages[0]
+    assert (float(page.mediabox.width), float(page.mediabox.height)) == pytest.approx(landscape(A4))
+    text = page.extract_text()
+    for content in ("월별 매출 리포트", "매출(원)", "2025-02", "5,000", "합계", "10,000"):
+        assert content in text
+    for row in chart_data(get_dashboard(1)):
+        assert re.search(rf'^{row["month"]}\s+{row["revenue"]:,}\s*$', text, re.MULTILINE)
+    fonts = [font.get_object() for font in page["/Resources"]["/Font"].values()]
+    assert any(
+        "NanumGothic" in font.get("/BaseFont", "") and "/FontFile2" in font.get("/FontDescriptor", {})
+        for font in fonts
+    )
+
+
+def test_revenue_exports_apply_row_limit_and_require_approval(sales_dashboard_db, monkeypatch):
+    assert dashboard.MAX_REPORT_ROWS == 10_000
+    monkeypatch.setattr(dashboard, "MAX_REPORT_ROWS", 2)
+    for extension in ("csv", "xlsx", "pdf"):
+        path = f"/dashboard/export/{extension}"
+        assert get_dashboard(path=path).status_code == 401
+        assert get_dashboard(2, path).status_code == 403
+
+    csv_response = get_dashboard(1, "/dashboard/export/csv")
+    csv_rows = list(csv.reader(StringIO(csv_response.content.decode("utf-8-sig"))))
+    assert csv_rows == [["월", "매출(원)"], ["2025-02", "5000"], ["2025-03", "0"]]
+
+    workbook = load_workbook(BytesIO(get_dashboard(1, "/dashboard/export/xlsx").content), data_only=True)
+    assert list(workbook.active.values) == [("월", "매출(원)"), ("2025-02", 5000), ("2025-03", 0), ("합계", 5000)]
+    workbook.close()
+
+    pdf = PdfReader(BytesIO(get_dashboard(1, "/dashboard/export/pdf").content))
+    text = pdf.pages[0].extract_text()
+    assert "2025-02" in text and "2025-03" in text and "2025-04" not in text

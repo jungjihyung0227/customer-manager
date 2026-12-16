@@ -30,6 +30,9 @@
     border-radius: 1rem;
   }
   .revenue-panel h2 { margin-top: 0; margin-bottom: .4rem; }
+  .revenue-heading, .revenue-downloads { display: flex; align-items: flex-start; flex-wrap: wrap; gap: .6rem; }
+  .revenue-heading { justify-content: space-between; }
+  .revenue-downloads a { font-size: .875rem; }
   .revenue-period { margin: 0 0 1rem; color: var(--muted); }
   .revenue-chart { position: relative; height: clamp(15rem, 42vw, 22rem); }
   .revenue-panel details { margin-top: 1rem; }
@@ -49,8 +52,17 @@
   <div class="metric-card"><dt>평균 주문 금액</dt><dd>{{ "{:,}".format(average_order) }}원</dd></div>
 </dl>
 <section class="revenue-panel" aria-labelledby="revenue-title">
-  <h2 id="revenue-title">월별 매출</h2>
-  <p class="revenue-period">{{ monthly_revenue[0].month }} ~ {{ monthly_revenue[-1].month }} · 주문일 기준</p>
+  <div class="revenue-heading">
+    <div>
+      <h2 id="revenue-title">월별 매출</h2>
+      <p class="revenue-period">{{ monthly_revenue[0].month }} ~ {{ monthly_revenue[-1].month }} · 주문일 기준</p>
+    </div>
+    <nav class="revenue-downloads" aria-label="월별 매출 리포트 다운로드">
+      <a class="customer-action" href="{{ url_for('export_monthly_revenue', file_format='csv') }}">CSV 다운로드</a>
+      <a class="customer-action" href="{{ url_for('export_monthly_revenue', file_format='xlsx') }}">Excel 다운로드</a>
+      <a class="customer-action" href="{{ url_for('export_monthly_revenue', file_format='pdf') }}">PDF 다운로드</a>
+    </nav>
+  </div>
   <div class="revenue-chart" hidden>
     <canvas id="monthly-revenue-chart" role="img" aria-label="최근 12개월 월별 매출 막대 차트"></canvas>
   </div>
