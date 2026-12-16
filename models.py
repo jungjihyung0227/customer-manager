@@ -1,6 +1,6 @@
 """고객 관리 실습 모델. 날짜는 YYYY-MM-DD HH:MM:SS 형식의 TEXT로 저장한다."""
 
-from sqlalchemy import CheckConstraint, Column, ForeignKey, Index, Integer, Text
+from sqlalchemy import Boolean, CheckConstraint, Column, ForeignKey, Index, Integer, Text
 from sqlalchemy.orm import declarative_base, relationship
 
 Base = declarative_base()
@@ -21,6 +21,12 @@ class Customer(Base):
     created_at = Column(Text, nullable=False, comment="고객 등록 시각")
 
     orders = relationship("Order", back_populates="customer", passive_deletes="all")
+
+
+class HiddenCustomer(Base):
+    __tablename__ = "hidden_customers"
+
+    customer_id = Column(Integer, ForeignKey("customers.customer_id"), primary_key=True)
 
 
 class Product(Base):
@@ -54,6 +60,8 @@ class Employee(Base):
     department = Column(Text, nullable=False, comment="소속 부서")
     hired_at = Column(Text, nullable=False, comment="입사 시각")
     is_active = Column(Integer, nullable=False, server_default="1", comment="재직 여부: 0 또는 1")
+    password_hash = Column(Text, nullable=True)
+    customer_access_approved = Column(Boolean, nullable=True)
 
     orders = relationship("Order", back_populates="employee", passive_deletes="all")
 

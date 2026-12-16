@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Customer Manager{% endblock %}</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #2d211b;
+      --muted: #6b5548;
+      --accent: #F28A03;
+      --accent-hover: #DF7800;
+      --accent-ink: #763700;
+      --line: #eedccf;
+      --surface: #fff;
+      --surface-warm: #fff8f2;
+      --accent-soft: #fff0dc;
+      --accent-soft-hover: #ffe1bb;
+      --control-line: #b7866c;
+      --control-surface: #fffcf8;
+      --focus: #a95000;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      background: radial-gradient(ellipse at 12% 0%, #ffe5bf, transparent 62%), var(--surface-warm);
+      color: var(--ink);
+      font: 1rem/1.55 system-ui, sans-serif;
+    }
+
+    a { color: var(--accent-ink); text-underline-offset: .2em; }
+    a:hover { color: var(--ink); }
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
+
+    .site-header {
+      border-bottom: 1px solid var(--line);
+      background: #fffdf9;
+    }
+
+    .header-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .65rem clamp(1rem, 3vw, 2.5rem);
+      max-width: 76rem;
+      min-height: 4.75rem;
+      margin-inline: auto;
+      padding: .75rem clamp(1rem, 4vw, 2.5rem);
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: .65rem;
+      color: var(--ink);
+      font-size: 1.05rem;
+      font-weight: 750;
+      letter-spacing: -.025em;
+      text-decoration: none;
+    }
+
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 2.1rem;
+      aspect-ratio: 1;
+      border-radius: .7rem;
+      background: var(--accent);
+    }
+
+    .brand-mark::before {
+      content: "";
+      width: .75rem;
+      height: .75rem;
+      border: 2px solid var(--ink);
+      border-radius: .2rem;
+      transform: rotate(45deg);
+    }
+
+    .nav, .account {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .35rem;
+    }
+
+    .account { margin-inline-start: auto; }
+    .account span {
+      margin-inline-end: .4rem;
+      color: var(--muted);
+      font-size: .92rem;
+      overflow-wrap: anywhere;
+    }
+
+    .nav a, .account a, .account button {
+      padding: .52rem .8rem;
+      border-radius: .65rem;
+      font-weight: 650;
+      font-size: .875rem;
+      text-decoration: none;
+    }
+
+    .nav a:hover, .account a:hover, .nav a[aria-current], .account a[aria-current] {
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
+
+    .nav a[aria-current], .account a[aria-current] {
+      box-shadow: inset 0 -2px var(--accent);
+    }
+
+    .account button { border: 1px solid var(--line); }
+
+    .shell {
+      max-width: 76rem;
+      margin-inline: auto;
+      padding: clamp(1.5rem, 5vw, 4.25rem) clamp(1rem, 4vw, 2.5rem);
+    }
+
+    .panel {
+      padding: clamp(1.5rem, 5vw, 3rem);
+      border: 1px solid var(--line);
+      border-radius: 1.5rem;
+      background: var(--surface);
+      box-shadow: 0 16px 40px #813c1114;
+    }
+
+    .shell--auth { max-width: 59rem; }
+
+    .shell--auth .panel {
+      display: grid;
+      grid-template-columns: minmax(0, .8fr) minmax(0, 1fr);
+      overflow: hidden;
+      padding: 0;
+    }
+
+    .auth-art {
+      position: relative;
+      overflow: hidden;
+      min-width: 0;
+      background:
+        radial-gradient(circle at 22% 18%, #fff0dd, transparent 47%),
+        linear-gradient(145deg, #ffe1b4 10%, #ffb455 65%, var(--accent) 100%);
+    }
+
+    .auth-art::before, .auth-art::after {
+      position: absolute;
+      content: "";
+      border: 1px solid #fff9;
+      border-radius: 26%;
+      transform: rotate(-28deg);
+      aspect-ratio: 1;
+    }
+
+    .auth-art::before {
+      inset: 18% auto auto 10%;
+      width: 85%;
+      background: linear-gradient(150deg, #fff5eab0, #ffc49038);
+      box-shadow: 0 2.25rem 4rem #a94b2029;
+    }
+
+    .auth-art::after {
+      inset: 37% auto auto 45%;
+      width: 75%;
+      background: linear-gradient(150deg, #ffdec199, #f58c4827);
+    }
+
+    .shell--auth .panel-body { padding: clamp(1.5rem, 5vw, 3.25rem); }
+
+    h1 {
+      margin: 0 0 1.5rem;
+      font-size: clamp(1.85rem, 4vw, 2.65rem);
+      line-height: 1.15;
+      letter-spacing: -.05em;
+    }
+
+    .fields { display: grid; gap: 1rem; }
+    label { display: grid; gap: .4rem; font-size: .92rem; font-weight: 650; }
+
+    input, button { font: inherit; }
+
+    input {
+      width: 100%;
+      min-height: 2.9rem;
+      padding: .6rem .8rem;
+      border: 1px solid var(--control-line);
+      border-radius: .7rem;
+      background: var(--control-surface);
+      color: var(--ink);
+    }
+
+    input:focus { border-color: var(--focus); }
+
+    button {
+      border: 1px solid transparent;
+      border-radius: .7rem;
+      cursor: pointer;
+    }
+
+    .fields button {
+      min-height: 2.9rem;
+      margin-top: .55rem;
+      padding: .55rem 1rem;
+      background: var(--accent);
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    .fields button:hover { background: var(--accent-hover); }
+    .account button { background: var(--accent-soft); color: var(--accent-ink); }
+    .account button:hover { background: var(--accent-soft-hover); }
+
+    [role="alert"] {
+      margin: 0 0 1.15rem;
+      padding: .7rem .9rem;
+      border: 1px solid #f4cbd3;
+      border-radius: .7rem;
+      background: #fff4f6;
+      color: #8f243c;
+    }
+
+    .customer-count { margin: 0 0 1rem; color: var(--muted); }
+
+    .customer-search { display: grid; gap: .4rem; margin-bottom: 1.25rem; }
+    .customer-search-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .85rem; }
+    .customer-search-term { flex: 1 1 16rem; min-width: 0; max-width: 23rem; }
+    .customer-filter { flex: 0 1 9.5rem; min-width: 0; }
+    .customer-filter--region { flex-basis: 13rem; }
+    .customer-search-controls .customer-action { min-height: 2.9rem; }
+    .customer-search-controls > a { align-self: end; padding-block: .65rem; }
+
+    .customer-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .65rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .customer-actions h1 { margin: 0 auto 0 0; overflow-wrap: anywhere; }
+    .customer-action {
+      display: inline-block;
+      padding: .5rem .85rem;
+      border: 1px solid var(--line);
+      border-radius: .65rem;
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+      font: inherit;
+      text-decoration: none;
+    }
+    .customer-action:hover { background: var(--accent-soft-hover); }
+    .customer-action--primary {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--ink);
+      font-weight: 700;
+    }
+    .customer-action--primary:hover { border-color: var(--accent-hover); background: var(--accent-hover); }
+    .customer-action--hide { background: #fff4f6; color: #8f243c; }
+    .customer-action--hide:hover { background: #ffe3e9; }
+    .customer-form { max-width: 32rem; }
+    .select-control { position: relative; min-width: 0; }
+
+    .select-control select {
+      appearance: none;
+      width: 100%;
+      min-height: 2.9rem;
+      padding: .6rem .8rem;
+      padding-inline-end: 2.75rem;
+      border: 1px solid var(--control-line);
+      border-radius: .7rem;
+      background: var(--control-surface);
+      color: var(--ink);
+      font: inherit;
+      text-overflow: ellipsis;
+      cursor: pointer;
+    }
+
+    .select-control select:focus { border-color: var(--focus); }
+
+    .select-control::after {
+      position: absolute;
+      inset-inline-end: 1rem;
+      top: 50%;
+      width: .5rem;
+      height: .5rem;
+      border-right: 2px solid var(--accent-ink);
+      border-bottom: 2px solid var(--accent-ink);
+      transform: translateY(-70%) rotate(45deg);
+      content: "";
+      pointer-events: none;
+    }
+
+    .customer-info {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      gap: .5rem 1rem;
+      margin: 0 0 2rem;
+    }
+    .customer-info dt { font-weight: 650; }
+    .customer-info dd { margin: 0; overflow-wrap: anywhere; }
+
+    .customer-table {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: .9rem;
+    }
+
+    .customer-table table {
+      width: 100%;
+      min-width: 42rem;
+      border-collapse: collapse;
+      text-align: start;
+    }
+
+    .customer-table th, .customer-table td {
+      padding: .75rem 1rem;
+      border-bottom: 1px solid var(--line);
+      text-align: start;
+    }
+
+    .customer-table thead { background: var(--accent-soft); }
+    .customer-table tbody tr:nth-child(even) { background: #fffbf7; }
+    .customer-table tbody tr:last-child > * { border-bottom: 0; }
+
+    .customer-grade {
+      padding: .2rem .55rem;
+      border-radius: .65rem;
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+      white-space: nowrap;
+    }
+
+    .pagination {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .5rem;
+      margin-top: 1.25rem;
+    }
+
+    .pagination a, .pagination span { padding: .4rem .65rem; }
+    .pagination a { border: 1px solid var(--line); border-radius: .6rem; text-decoration: none; }
+    .pagination a:hover { background: var(--accent-soft); }
+
+    @media (max-width: 40rem) {
+      .shell--auth .panel { grid-template-columns: minmax(0, 1fr); }
+      .auth-art { height: 4rem; }
+      .auth-art::before { width: 8rem; left: 58%; }
+      .auth-art::after { width: 7rem; left: 78%; }
+      .customer-search-term { flex: 1 1 100%; max-width: none; }
+      .customer-filter { flex: 1 1 9.5rem; }
+    }
+
+    @media (forced-colors: active) {
+      .select-control::after { display: none; }
+      .select-control select { appearance: auto; padding-inline-end: .8rem; }
+    }
+  </style>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  {% set home_url = url_for('root') %}
+  {% set customers_url = url_for('customers_page') %}
+  {% set current_path = request.url.path %}
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="{{ home_url }}"><span class="brand-mark" aria-hidden="true"></span>Customer Manager</a>
+      <nav class="nav" aria-label="주 메뉴">
+        <a href="{{ home_url }}"{% if current_path == home_url.path %} aria-current="page"{% endif %}>홈</a>
+        <a href="{{ customers_url }}"{% if current_path == customers_url.path %} aria-current="page"{% elif current_path.startswith(customers_url.path ~ '/') %} aria-current="location"{% endif %}>고객 목록</a>
+      </nav>
+      <div class="account">
+        {% if employee %}
+          <span>{{ employee.employee_name }}님 안녕하세요</span>
+          <form method="post" action="{{ url_for('logout') }}">
+            <button type="submit">로그아웃</button>
+          </form>
+        {% else %}
+          <a href="{{ url_for('login_page') }}"{% if request.url.path == url_for('login_page').path %} aria-current="page"{% endif %}>로그인</a>
+          <a href="{{ url_for('signup_page') }}"{% if request.url.path == url_for('signup_page').path %} aria-current="page"{% endif %}>회원가입</a>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+  {% set auth_page = request.url.path in [url_for('login_page').path, url_for('signup_page').path] %}
+  <main class="shell{% if auth_page %} shell--auth{% endif %}">
+    <div class="panel">
+      {% if auth_page %}<div class="auth-art" aria-hidden="true"></div>{% endif %}
+      <div class="panel-body">
+        {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+        {% block content %}{% endblock %}
+      </div>
+    </div>
+  </main>
+</body>
+</html>

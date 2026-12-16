@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}고객 관리 · Customer Manager{% endblock %}
+{% block content %}
+<div class="customer-actions">
+  <h1>고객 관리</h1>
+  <a class="customer-action customer-action--primary" href="{{ url_for('new_customer') }}">고객 등록</a>
+</div>
+<form class="customer-search" method="get" action="{{ url_for('customers_page') }}">
+  <div class="customer-search-controls">
+    <label class="customer-search-term">이름 또는 이메일
+      <input name="q" type="search" value="{{ q }}" maxlength="200">
+    </label>
+    <label class="customer-filter">등급
+      <span class="select-control">
+        <select name="grade">
+          <option value="">전체 등급</option>
+          {% if grade and grade not in grades %}<option selected>{{ grade }}</option>{% endif %}
+          {% for option in grades %}
+            <option{% if grade == option %} selected{% endif %}>{{ option }}</option>
+          {% endfor %}
+        </select>
+      </span>
+    </label>
+    <label class="customer-filter customer-filter--region">지역
+      <span class="select-control">
+        <select name="region">
+          <option value="">전체 지역</option>
+          {% if region and region not in regions %}<option selected>{{ region }}</option>{% endif %}
+          {% for option in regions %}
+            <option{% if region == option %} selected{% endif %}>{{ option }}</option>
+          {% endfor %}
+        </select>
+      </span>
+    </label>
+    <button class="customer-action customer-action--primary" type="submit">검색</button>
+    {% if q or grade or region %}<a href="{{ url_for('customers_page') }}">조건 초기화</a>{% endif %}
+  </div>
+</form>
+<p class="customer-count">총 {{ "{:,}".format(total) }}명</p>
+{% if customers %}
+  <div class="customer-table" role="region" aria-label="고객 목록" tabindex="0">
+    <table aria-label="고객 목록">
+      <thead>
+        <tr>
+          <th scope="col">이름</th>
+          <th scope="col">이메일</th>
+          <th scope="col">전화번호</th>
+          <th scope="col">주소</th>
+          <th scope="col">등급</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for customer in customers %}
+          <tr>
+            <th scope="row"><a href="{{ url_for('customer_detail', customer_id=customer.customer_id) }}">{{ customer.customer_name }}</a></th>
+            <td>{{ customer.email or "—" }}</td>
+            <td>{{ customer.phone or "—" }}</td>
+            <td>{{ customer.address or "—" }}</td>
+            <td><span class="customer-grade">{{ customer.grade }}</span></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if total_pages > 1 %}
+    <nav class="pagination" aria-label="고객 목록 페이지">
+      {% if page > 1 %}
+        <a href="{{ request.url.include_query_params(page=1) }}">처음</a>
+        <a href="{{ request.url.include_query_params(page=page - 1) }}" rel="prev">이전</a>
+      {% endif %}
+      <span aria-current="page">{{ page }} / {{ total_pages }} 페이지</span>
+      {% if page < total_pages %}
+        <a href="{{ request.url.include_query_params(page=page + 1) }}" rel="next">다음</a>
+        <a href="{{ request.url.include_query_params(page=total_pages) }}">마지막</a>
+      {% endif %}
+    </nav>
+  {% endif %}
+{% else %}
+  <p>{{ "검색 결과가 없습니다." if q or grade or region else "표시할 고객이 없습니다." }}</p>
+{% endif %}
+{% endblock %}

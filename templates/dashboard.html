@@ -1,0 +1,227 @@
+{% extends "base.html" %}
+{% block title %}매출 대시보드 · Customer Manager{% endblock %}
+{% block head %}
+<style>
+  .dashboard-description { margin: -.8rem 0 1.6rem; color: var(--muted); }
+  .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: .8rem;
+    margin: 0 0 2rem;
+  }
+  .metric-card {
+    padding: 1rem 1.2rem;
+    border: 1px solid var(--line);
+    border-radius: .85rem;
+    background: var(--surface-warm);
+  }
+  .metric-card dt { color: var(--muted); font-size: .9rem; font-weight: 650; }
+  .metric-card dd {
+    margin: .35rem 0 0;
+    color: var(--accent-ink);
+    font-size: clamp(1.25rem, 2.35vw, 1.8rem);
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .revenue-panel {
+    padding: clamp(1rem, 3vw, 1.5rem);
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+  }
+  .revenue-panel h2 { margin-top: 0; margin-bottom: .4rem; }
+  .revenue-heading, .revenue-downloads { display: flex; align-items: flex-start; flex-wrap: wrap; gap: .6rem; }
+  .revenue-heading { justify-content: space-between; }
+  .revenue-downloads a { font-size: .875rem; }
+  .revenue-period { margin: 0 0 1rem; color: var(--muted); }
+  .revenue-chart { position: relative; height: clamp(15rem, 42vw, 22rem); }
+  .revenue-panel details { margin-top: 1rem; }
+  .revenue-panel summary { color: var(--accent-ink); cursor: pointer; }
+  .revenue-panel table { width: 100%; margin-top: .7rem; border-collapse: collapse; text-align: left; }
+  .revenue-panel td, .revenue-panel th { padding: .45rem .25rem; border-bottom: 1px solid var(--line); }
+  .revenue-panel td:last-child, .revenue-panel th:last-child { text-align: right; }
+  .dashboard-question, .dashboard-insight { background: var(--surface); color: #4b5563; }
+  .dashboard-question {
+    --question-line: #e1e5ea;
+    margin: 0 0 1.6rem;
+    padding: clamp(1rem, 3vw, 1.5rem);
+    border: 1px solid var(--question-line);
+    border-radius: 1rem;
+  }
+  .dashboard-question h2 { margin: 0 0 .55rem; }
+  .question-model { margin: 0 0 .85rem; font-size: .88rem; }
+  .question-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; }
+  .question-controls label { flex: 1 1 18rem; }
+  .question-controls input { background: var(--surface); color: inherit; }
+  .question-controls button { min-height: 2.9rem; }
+  .question-answer { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--question-line); }
+  .question-answer pre {
+    overflow-x: auto;
+    padding: .75rem;
+    border: 1px solid var(--question-line);
+    border-radius: .5rem;
+  }
+  .question-answer .customer-table, .question-answer th, .question-answer td {
+    border-color: var(--question-line);
+  }
+  .question-answer .customer-table thead,
+  .question-answer .customer-table tbody tr:nth-child(even) { background: var(--surface); }
+  .question-answer [role="alert"] { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .dashboard-insight {
+    margin: 0 0 1.6rem;
+    padding: 1rem 1.2rem;
+    border: 1px solid var(--line);
+    border-inline-start: .3rem solid var(--accent);
+    border-radius: .85rem;
+  }
+  .dashboard-insight h2 { margin: 0 0 .3rem; font-size: 1.1rem; }
+  .dashboard-insight p { margin: 0; }
+</style>
+{% endblock %}
+{% block content %}
+<h1>매출 대시보드</h1>
+<section class="dashboard-question" aria-labelledby="question-title">
+  <h2 id="question-title">데이터에 질문하기</h2>
+  <p class="question-model">모델 · {{ model }}</p>
+  <form class="question-controls" method="post" action="{{ url_for('ask_dashboard') }}">
+    <label>질문
+      <input name="question" value="{{ question | default('') }}" maxlength="1000"
+             placeholder="예: 2026년 신규 고객수" required>
+    </label>
+    <button class="customer-action customer-action--primary" type="submit">질문</button>
+  </form>
+  {% if question_error or result_columns or question_alternative %}
+    <div class="question-answer">
+      {% if question_error %}<p role="alert">{{ question_error }}</p>{% endif %}
+      {% if explanation %}<p>{{ explanation }}</p>{% endif %}
+      {% if question_alternative %}<p>{{ question_alternative }}</p>{% endif %}
+      {% if generated_sql %}
+        <h3>생성된 SQL</h3>
+        <pre><code>{{ generated_sql }}</code></pre>
+      {% endif %}
+      {% if result_columns %}
+        <h3>조회 결과</h3>
+        {% if result_rows %}
+          <div class="customer-table" role="region" aria-label="조회 결과" tabindex="0">
+            <table aria-label="조회 결과">
+              <thead><tr>{% for column in result_columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr></thead>
+              <tbody>
+                {% for row in result_rows %}
+                  <tr>{% for value in row %}<td>{{ value if value is not none else "—" }}</td>{% endfor %}</tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% if truncated %}<p>처음 {{ result_rows | length }}건을 표시했습니다.</p>{% endif %}
+        {% else %}
+          <p>조회 결과가 없습니다.</p>
+        {% endif %}
+      {% endif %}
+    </div>
+  {% endif %}
+</section>
+<p class="dashboard-description">전체 기간 기준 · 숨김 고객과 취소 주문 제외</p>
+<dl class="metric-grid">
+  <div class="metric-card"><dt>고객 수</dt><dd>{{ "{:,}".format(customer_count) }}명</dd></div>
+  <div class="metric-card"><dt>주문 수</dt><dd>{{ "{:,}".format(order_count) }}건</dd></div>
+  <div class="metric-card"><dt>총 매출</dt><dd>{{ "{:,}".format(revenue) }}원</dd></div>
+  <div class="metric-card"><dt>평균 주문 금액</dt><dd>{{ "{:,}".format(average_order) }}원</dd></div>
+</dl>
+{% if insight_snapshot %}
+  <section id="ai-insight" class="dashboard-insight" aria-labelledby="ai-insight-title" hidden
+           data-url="{{ url_for('dashboard_insight') }}" data-snapshot="{{ insight_snapshot }}">
+    <h2 id="ai-insight-title">AI Insight</h2>
+    <p id="ai-insight-summary"></p>
+  </section>
+  <script>
+    (() => {
+      const insight = document.getElementById("ai-insight");
+      fetch(insight.dataset.url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ snapshot: insight.dataset.snapshot }),
+      }).then(async response => {
+        if (response.status !== 200) return;
+        const { summary } = await response.json();
+        if (typeof summary !== "string" || !summary.trim()) return;
+        document.getElementById("ai-insight-summary").textContent = summary;
+        insight.hidden = false;
+      }).catch(() => {
+        insight.hidden = true;
+      });
+    })();
+  </script>
+{% endif %}
+<section class="revenue-panel" aria-labelledby="revenue-title">
+  <div class="revenue-heading">
+    <div>
+      <h2 id="revenue-title">월별 매출</h2>
+      <p class="revenue-period">{{ monthly_revenue[0].month }} ~ {{ monthly_revenue[-1].month }} · 주문일 기준</p>
+    </div>
+    <nav class="revenue-downloads" aria-label="월별 매출 리포트 다운로드">
+      <a class="customer-action" href="{{ url_for('export_monthly_revenue', file_format='csv') }}">CSV 다운로드</a>
+      <a class="customer-action" href="{{ url_for('export_monthly_revenue', file_format='xlsx') }}">Excel 다운로드</a>
+      <a class="customer-action" href="{{ url_for('export_monthly_revenue', file_format='pdf') }}">PDF 다운로드</a>
+    </nav>
+  </div>
+  <div class="revenue-chart" hidden>
+    <canvas id="monthly-revenue-chart" role="img" aria-label="최근 12개월 월별 매출 막대 차트"></canvas>
+  </div>
+  <details id="monthly-revenue-table" open>
+    <summary>월별 매출 표</summary>
+    <table aria-label="월별 매출">
+      <thead><tr><th scope="col">월</th><th scope="col">매출</th></tr></thead>
+      <tbody>
+        {% for month in monthly_revenue %}
+          <tr><th scope="row">{{ month.month }}</th><td>{{ "{:,}".format(month.revenue) }}원</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </details>
+</section>
+<script type="application/json" id="monthly-revenue-data">{{ monthly_revenue | tojson }}</script>
+<script defer crossorigin="anonymous" referrerpolicy="no-referrer"
+        integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ"
+        src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.1/chart.umd.min.js"></script>
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    if (typeof Chart !== "function") return;
+
+    const canvas = document.getElementById("monthly-revenue-chart");
+    const months = JSON.parse(document.getElementById("monthly-revenue-data").textContent);
+    const won = new Intl.NumberFormat("ko-KR");
+    const compactWon = new Intl.NumberFormat("ko-KR", { notation: "compact", maximumFractionDigits: 1 });
+    const theme = getComputedStyle(document.documentElement);
+    canvas.parentElement.hidden = false;
+
+    new Chart(canvas, {
+      type: "bar",
+      data: {
+        labels: months.map(({ month }) => month),
+        datasets: [{
+          label: "매출",
+          data: months.map(({ revenue }) => revenue),
+          backgroundColor: theme.getPropertyValue("--accent").trim(),
+          hoverBackgroundColor: theme.getPropertyValue("--accent-hover").trim(),
+          borderRadius: 5,
+          maxBarThickness: 48,
+        }],
+      },
+      options: {
+        animation: false,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: ({ parsed }) => won.format(parsed.y) + "원" } },
+        },
+        scales: {
+          x: { grid: { display: false } },
+          y: { beginAtZero: true, ticks: { callback: value => compactWon.format(value) + "원" } },
+        },
+      },
+    });
+
+    document.getElementById("monthly-revenue-table").open = false;
+  });
+</script>
+{% endblock %}
