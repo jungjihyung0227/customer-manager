@@ -3,32 +3,36 @@
 {% block content %}
 <div class="customer-actions">
   <h1>고객 관리</h1>
-  <a class="customer-action" href="{{ url_for('new_customer') }}">고객 등록</a>
+  <a class="customer-action customer-action--primary" href="{{ url_for('new_customer') }}">고객 등록</a>
 </div>
 <form class="customer-search" method="get" action="{{ url_for('customers_page') }}">
   <div class="customer-search-controls">
     <label class="customer-search-term">이름 또는 이메일
       <input name="q" type="search" value="{{ q }}" maxlength="200">
     </label>
-    <label>등급
-      <select name="grade">
-        <option value="">전체 등급</option>
-        {% if grade and grade not in grades %}<option selected>{{ grade }}</option>{% endif %}
-        {% for option in grades %}
-          <option{% if grade == option %} selected{% endif %}>{{ option }}</option>
-        {% endfor %}
-      </select>
+    <label class="customer-filter">등급
+      <span class="select-control">
+        <select name="grade">
+          <option value="">전체 등급</option>
+          {% if grade and grade not in grades %}<option selected>{{ grade }}</option>{% endif %}
+          {% for option in grades %}
+            <option{% if grade == option %} selected{% endif %}>{{ option }}</option>
+          {% endfor %}
+        </select>
+      </span>
     </label>
-    <label>지역
-      <select name="region">
-        <option value="">전체 지역</option>
-        {% if region and region not in regions %}<option selected>{{ region }}</option>{% endif %}
-        {% for option in regions %}
-          <option{% if region == option %} selected{% endif %}>{{ option }}</option>
-        {% endfor %}
-      </select>
+    <label class="customer-filter customer-filter--region">지역
+      <span class="select-control">
+        <select name="region">
+          <option value="">전체 지역</option>
+          {% if region and region not in regions %}<option selected>{{ region }}</option>{% endif %}
+          {% for option in regions %}
+            <option{% if region == option %} selected{% endif %}>{{ option }}</option>
+          {% endfor %}
+        </select>
+      </span>
     </label>
-    <button class="customer-action" type="submit">검색</button>
+    <button class="customer-action customer-action--primary" type="submit">검색</button>
     {% if q or grade or region %}<a href="{{ url_for('customers_page') }}">조건 초기화</a>{% endif %}
   </div>
 </form>

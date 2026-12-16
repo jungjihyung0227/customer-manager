@@ -9,11 +9,13 @@
   <label>전화번호 <input name="phone" type="tel" value="{{ fields.phone or '' }}"></label>
   <label>주소 <input name="address" value="{{ fields.address or '' }}"></label>
   <label>등급
-    <select name="grade">
-      {% for grade in grades %}
-        <option{% if fields.grade == grade %} selected{% endif %}>{{ grade }}</option>
-      {% endfor %}
-    </select>
+    <span class="select-control">
+      <select name="grade">
+        {% for grade in grades %}
+          <option{% if fields.grade == grade %} selected{% endif %}>{{ grade }}</option>
+        {% endfor %}
+      </select>
+    </span>
   </label>
   <button type="submit">저장</button>
   <a href="{{ url_for('customer_detail', customer_id=customer_id) if customer_id else url_for('customers_page') }}">취소</a>

@@ -13,12 +13,12 @@
     padding: 1rem 1.2rem;
     border: 1px solid var(--line);
     border-radius: .85rem;
-    background: #f5fbff;
+    background: var(--surface-warm);
   }
   .metric-card dt { color: var(--muted); font-size: .9rem; font-weight: 650; }
   .metric-card dd {
     margin: .35rem 0 0;
-    color: var(--blue-hover);
+    color: var(--accent-ink);
     font-size: clamp(1.25rem, 2.35vw, 1.8rem);
     font-weight: 750;
     font-variant-numeric: tabular-nums;
@@ -36,7 +36,7 @@
   .revenue-period { margin: 0 0 1rem; color: var(--muted); }
   .revenue-chart { position: relative; height: clamp(15rem, 42vw, 22rem); }
   .revenue-panel details { margin-top: 1rem; }
-  .revenue-panel summary { color: var(--blue-hover); cursor: pointer; }
+  .revenue-panel summary { color: var(--accent-ink); cursor: pointer; }
   .revenue-panel table { width: 100%; margin-top: .7rem; border-collapse: collapse; text-align: left; }
   .revenue-panel td, .revenue-panel th { padding: .45rem .25rem; border-bottom: 1px solid var(--line); }
   .revenue-panel td:last-child, .revenue-panel th:last-child { text-align: right; }
@@ -71,7 +71,7 @@
     margin: 0 0 1.6rem;
     padding: 1rem 1.2rem;
     border: 1px solid var(--line);
-    border-inline-start: .3rem solid var(--blue);
+    border-inline-start: .3rem solid var(--accent);
     border-radius: .85rem;
   }
   .dashboard-insight h2 { margin: 0 0 .3rem; font-size: 1.1rem; }
@@ -88,7 +88,7 @@
       <input name="question" value="{{ question | default('') }}" maxlength="1000"
              placeholder="예: 2026년 신규 고객수" required>
     </label>
-    <button class="customer-action" type="submit">질문</button>
+    <button class="customer-action customer-action--primary" type="submit">질문</button>
   </form>
   {% if question_error or result_columns or question_alternative %}
     <div class="question-answer">
@@ -201,8 +201,8 @@
         datasets: [{
           label: "매출",
           data: months.map(({ revenue }) => revenue),
-          backgroundColor: theme.getPropertyValue("--blue").trim(),
-          hoverBackgroundColor: theme.getPropertyValue("--blue-hover").trim(),
+          backgroundColor: theme.getPropertyValue("--accent").trim(),
+          hoverBackgroundColor: theme.getPropertyValue("--accent-hover").trim(),
           borderRadius: 5,
           maxBarThickness: 48,
         }],
