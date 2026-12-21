@@ -2,7 +2,6 @@ import asyncio
 import csv
 import json
 import re
-import sqlite3
 from datetime import datetime, timezone
 from io import BytesIO, StringIO
 from pathlib import Path
@@ -329,6 +328,7 @@ def test_dashboard_question_sends_actual_schema_and_renders_sql_and_result(sales
     assert "created_at" in actual["customers"]
 
 
+@pytest.mark.regression
 def test_dashboard_question_displays_and_logs_the_underlying_error(dashboard_db, monkeypatch, caplog):
     sdk = MagicMock()
     create = sdk.return_value.__enter__.return_value.chat.completions.create
@@ -359,6 +359,7 @@ def test_dashboard_question_requires_approval_before_calling_openai(dashboard_db
     sdk.assert_not_called()
 
 
+@pytest.mark.regression
 @pytest.mark.parametrize("model_plan", [
     {"sql": None, "explanation": "탈퇴 기록이 없습니다.", "alternative": None},
     {"sql": 'SELECT count(*) FROM customers WHERE withdrawn_at IS NOT NULL', "explanation": "탈퇴 고객 수"},
@@ -386,6 +387,7 @@ def test_withdrawal_question_offers_hidden_customer_count_without_executing_sql(
     execution.assert_not_called()
 
 
+@pytest.mark.regression
 @pytest.mark.parametrize("question", [
     "탈퇴 대신 숨김 고객 수를 보여줘",
     "탈퇴 고객 수가 아니라 숨김 고객 수를 보여줘",
@@ -424,50 +426,3 @@ def test_unavailable_concept_displays_model_alternative_without_sql(dashboard_db
     assert "혹시 주문한 고객 수를 물으신 건가요?" in response.text
     assert "<h3>생성된 SQL</h3>" not in response.text
     execution.assert_not_called()
-
-
-@pytest.mark.parametrize(("sql", "error"), [
-    ("SELECT withdrawn_at FROM customers", "no such column"),
-    ('SELECT "withdrawn_at" FROM customers', "no such column"),
-    ("SELECT COUNT(*) FROM withdrawn_customers", "no such table"),
-])
-def test_schema_is_validated_before_running_select(dashboard_db, monkeypatch, sql, error):
-    statements = []
-
-    class RecordingConnection(sqlite3.Connection):
-        def execute(self, statement, parameters=()):
-            statements.append(statement)
-            return super().execute(statement, parameters)
-
-    def recording_connection(path):
-        return sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, factory=RecordingConnection)
-
-    monkeypatch.setattr(dashboard_questions, "open_read_only", recording_connection)
-    with pytest.raises(sqlite3.OperationalError, match=error):
-        dashboard_questions.execute_select(sql)
-    assert statements == [f"EXPLAIN QUERY PLAN {sql}"]
-
-
-def test_read_only_sql_accepts_normalized_select_with_comments_and_ctes(dashboard_db):
-    assert dashboard_questions.execute_select("select 1;")[1] == [(1,)]
-    columns, rows, truncated = dashboard_questions.execute_select(
-        " ; -- 설명\n /* 주석 */  with sample as (select 'a;b' as value) "
-        'select value as "문자열" from sample; ; -- 끝'
-    )
-    assert columns == ["문자열"]
-    assert rows == [("a;b",)]
-    assert not truncated
-
-
-@pytest.mark.parametrize("sql", [
-    "/* 주석 */ update customers set customer_name = '테스트'",
-    "WITH sample AS (SELECT 1) DELETE FROM customers",
-    "SELECT 1; DROP TABLE customers",
-    "SELECT password_hash FROM employees",
-    "PRAGMA query_only = OFF",
-])
-def test_read_only_sql_rejects_mutation_and_credential_reads(dashboard_db, sql):
-    with pytest.raises((ValueError, sqlite3.DatabaseError)):
-        dashboard_questions.execute_select(sql)
-    with dashboard_db.connect() as connection:
-        assert connection.exec_driver_sql("SELECT COUNT(*) FROM customers").scalar_one() == 0

@@ -139,6 +139,24 @@ def test_customer_list_database_pagination_under_one_second(customer_db):
     assert limits == [(20, 0), (20, 9980)]
 
 
+def test_customer_list_resolves_filtered_last_page_and_invalid_page(customer_db):
+    async def check_boundaries():
+        async with authenticated_client() as client:
+            scoped = {"q": "고객 000"}
+            for requested in (5, 6):
+                last = await client.get("/customers", params=scoped | {"page": requested})
+                assert last.status_code == 200
+                assert "5 / 5 페이지" in last.text
+                assert last.text.count('<th scope="row">') == 19
+                assert "고객 00081" in last.text and "고객 00099" in last.text
+                assert 'rel="next"' not in last.text
+            for invalid in (0, -1, "1.5"):
+                response = await client.get("/customers", params={"page": invalid})
+                assert response.status_code == 422
+
+    asyncio.run(check_boundaries())
+
+
 def test_customer_list_uses_one_snapshot_during_concurrent_hide(customer_db):
     with customer_db.connect() as connection:
         assert connection.exec_driver_sql("PRAGMA journal_mode=WAL").scalar() == "wal"
@@ -201,6 +219,7 @@ def test_hidden_customers_excluded_from_rows_and_total(customer_db):
     asyncio.run(check_pages())
 
 
+@pytest.mark.regression
 def test_customer_search_name_email_and_pagination(customer_db):
     with customer_db.begin() as connection:
         connection.execute(insert(HiddenCustomer), {"customer_id": 1})

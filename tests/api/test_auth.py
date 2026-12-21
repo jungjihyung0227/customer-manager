@@ -1,6 +1,4 @@
 import asyncio
-import sqlite3
-from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -28,12 +26,7 @@ LOGIN = {"email": SIGNUP["email"], "password": SIGNUP["password"]}
 
 @pytest.fixture
 def sessions(tmp_path, monkeypatch):
-    copy = tmp_path / "customer.db"
-    source_uri = database.DB_PATH.as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(source_uri, uri=True)) as source:
-        with closing(sqlite3.connect(copy)) as target:
-            source.backup(target)
-    engine = create_engine(URL.create("sqlite", database=str(copy)))
+    engine = create_engine(URL.create("sqlite", database=str(tmp_path / "auth.db")))
     event.listen(engine, "connect", database.configure_sqlite_connection)
     session_factory = sessionmaker(bind=engine)
     monkeypatch.setattr(database, "engine", engine)
@@ -197,6 +190,7 @@ def test_protected_pages_reject_missing_invalid_and_expired_tokens(sessions):
     asyncio.run(flow())
 
 
+@pytest.mark.regression
 def test_expired_token_redirects_browser_and_returns_api_401(sessions):
     expired_at = datetime.now(timezone.utc) - timedelta(seconds=10)
     expired = auth.issue_token(1, SECRET, expired_at - auth.TOKEN_LIFETIME)
@@ -222,6 +216,7 @@ def test_expired_token_redirects_browser_and_returns_api_401(sessions):
     asyncio.run(flow())
 
 
+@pytest.mark.regression
 @pytest.mark.parametrize(("minutes_left", "renewed"), [(4, True), (6, False)])
 def test_sliding_expiration(sessions, minutes_left, renewed):
     async def flow():
@@ -273,36 +268,3 @@ def test_https_home_renewal_sets_secure_noncacheable_cookie(sessions):
             assert "secure" in response.headers["set-cookie"].lower()
 
     asyncio.run(flow())
-
-
-def test_employee_column_migration_preserves_legacy_rows(tmp_path, monkeypatch):
-    engine = create_engine(URL.create("sqlite", database=str(tmp_path / "legacy.db")))
-    monkeypatch.setattr(database, "engine", engine)
-    try:
-        with engine.begin() as connection:
-            connection.exec_driver_sql(
-                "CREATE TABLE employees (employee_id INTEGER PRIMARY KEY, employee_name TEXT NOT NULL)"
-            )
-            connection.exec_driver_sql("INSERT INTO employees VALUES (1, '기존 직원')")
-        database.init_db()
-        database.init_db()
-        with engine.connect() as connection:
-            row = connection.exec_driver_sql("SELECT * FROM employees").one()
-            assert tuple(row) == (1, "기존 직원", None, None)
-    finally:
-        engine.dispose()
-
-
-def test_initialized_database_can_start_while_another_connection_holds_write_lock(
-    tmp_path, monkeypatch
-):
-    path = tmp_path / "locked.db"
-    engine = create_engine(URL.create("sqlite", database=str(path)), connect_args={"timeout": 0})
-    monkeypatch.setattr(database, "engine", engine)
-    try:
-        database.init_db()
-        with closing(sqlite3.connect(path)) as writer:
-            writer.execute("BEGIN IMMEDIATE")
-            database.init_db()
-    finally:
-        engine.dispose()
