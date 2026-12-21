@@ -34,10 +34,33 @@ JWT는 60분 동안 유효하다. 유효 기간이 5분 이하로 남았을 때 
 
 ## 테스트
 
-프로젝트 루트에서 홈 화면, 상태 확인 API, 가입·로그인·보호 페이지·로그아웃, 고객 목록·검색·필터·등록·수정·숨김, 대시보드 집계·내보내기·자연어 SQL·AI Insight를 자동으로 검증한다. DB 검증에는 임시 DB 또는 원본의 임시 복사본을 사용한다.
+프로젝트 루트에서 테스트를 층별로 실행한다.
+
+| 층 | 검증 범위 | 실행 명령 |
+| --- | --- | --- |
+| Unit | 이름 검색, 페이지 수 계산, 주문 금액, 응답 파싱, 서명 키 등 함수 단위 동작 | `python3 -m pytest -q tests/unit` |
+| Integration | SQLite 쿼리, 스키마 마이그레이션, 읽기 전용 SQL 검증 및 브라우저 시나리오 | `python3 -m pytest -q tests/integration` |
+| API | FastAPI 요청·응답, 인증 상태 코드, 고객 목록과 페이지 경계, 대시보드와 내보내기 | `python3 -m pytest -q tests/api` |
+
+E2E는 설치된 Google Chrome을 헤드리스 모드로 열고 임의의 로컬 포트에서 Uvicorn을 시작한다. DB를 사용하는 테스트에는 임시 SQLite DB를 사용한다. 자연어 질문과 AI Insight의 OpenAI 응답은 테스트에서 대체한다.
+
+세 층을 한 번에 실행할 수도 있다.
 
 ```sh
 python3 -m pytest -q
+```
+
+기존 오류의 재발 방지 테스트(와일드카드, JWT 만료·갱신, 스키마에 없는 SQL 등)와 브라우저 테스트는 각각 마커로 실행할 수 있다.
+
+```sh
+python3 -m pytest -q -m regression
+python3 -m pytest -q -m browser
+```
+
+서비스의 Python 소스 줄 커버리지를 측정한다. 테스트 파일은 측정에서 제외되며 전체 커버리지가 80% 미만이면 실패한다. 미실행 줄 번호는 터미널에 표시된다.
+
+```sh
+python3 -m pytest -q --cov --cov-report=term-missing
 ```
 
 서버를 실행한 상태에서 별도 터미널에서 다음 명령을 실행한다.
